@@ -785,6 +785,12 @@ const make = Effect.gen(function* () {
     }
   >();
   const pendingStartupExtensionPages = new Map<string, Set<Page>>();
+  const startupSetupEpochByProfile = new Map<string, number>();
+  const currentStartupSetupEpoch = (profileId: string): number =>
+    startupSetupEpochByProfile.get(profileId) ?? 0;
+  const invalidateStartupSetupEpoch = (profileId: string) => {
+    startupSetupEpochByProfile.set(profileId, currentStartupSetupEpoch(profileId) + 1);
+  };
   const queueStartupExtensionPage = (profileId: string, page: Page) => {
     let queued = pendingStartupExtensionPages.get(profileId);
     if (queued === undefined) {
@@ -830,11 +836,13 @@ const make = Effect.gen(function* () {
         const extras = [...state.arrived.entries()];
         state.arrived.clear();
         if (profileId !== undefined) {
+          const startupSetupEpoch = currentStartupSetupEpoch(profileId);
           for (const [extraPage, capturedTrigger] of extras) {
             if (!knownPages.has(extraPage) && !extraPage.isClosed()) {
               void adoptExtensionCreatedPage(profileId, extraPage, {
                 capturedTrigger,
-                queueIfNoHost: true,
+                queueIfNoHost: hasPendingProfileHostTab(profileId),
+                startupSetupEpoch,
               });
             }
           }
@@ -869,6 +877,7 @@ const make = Effect.gen(function* () {
         (candidate.profileId ?? DEFAULT_BROWSER_PROFILE_ID) === profileId,
     );
     if (hasLiveHost) return;
+    invalidateStartupSetupEpoch(profileId);
     const queued = pendingStartupExtensionPages.get(profileId);
     if (queued === undefined) return;
     pendingStartupExtensionPages.delete(profileId);
@@ -919,14 +928,20 @@ const make = Effect.gen(function* () {
           inFlight.arrived.set(page, capturedTrigger);
           return;
         }
+        const queueIfNoHost = hasPendingProfileHostTab(profileId);
         void adoptExtensionCreatedPage(profileId, page, {
           capturedTrigger,
-          queueIfNoHost: hasPendingProfileHostTab(profileId),
+          queueIfNoHost,
+          ...(queueIfNoHost ? { startupSetupEpoch: currentStartupSetupEpoch(profileId) } : {}),
         });
       });
+      const startupSetupEpoch = currentStartupSetupEpoch(profileId);
       for (const startupPage of context.pages()) {
         if (!knownPages.has(startupPage) && !startupPage.isClosed()) {
-          void adoptExtensionCreatedPage(profileId, startupPage, { queueIfNoHost: true });
+          void adoptExtensionCreatedPage(profileId, startupPage, {
+            queueIfNoHost: true,
+            startupSetupEpoch,
+          });
         }
       }
     },
@@ -960,6 +975,7 @@ const make = Effect.gen(function* () {
     onContextClose: (context) => {
       const closedProfileId = persistentContextProfiles.get(context);
       if (closedProfileId !== undefined) {
+        invalidateStartupSetupEpoch(closedProfileId);
         const queued = pendingStartupExtensionPages.get(closedProfileId);
         if (queued !== undefined) {
           for (const page of queued) {
@@ -2278,6 +2294,7 @@ const make = Effect.gen(function* () {
     page: Page,
     options?: {
       readonly queueIfNoHost?: boolean;
+      readonly startupSetupEpoch?: number;
       readonly capturedTrigger?: { readonly threadId: string; readonly tabId: string } | undefined;
     },
   ) => {
@@ -2299,11 +2316,25 @@ const make = Effect.gen(function* () {
           .catch(Function.constVoid);
       }
       if (page.isClosed()) return;
+      if (
+        options?.startupSetupEpoch !== undefined &&
+        currentStartupSetupEpoch(profileId) !== options.startupSetupEpoch
+      ) {
+        await page.close().catch(Function.constVoid);
+        return;
+      }
       const rawUrl = page.url();
       if (rawUrl === "about:blank" || rawUrl === "") return;
       const enabledDirs = await runPromise(
         extensionStore.enabledExtensionDirs(profileId, profileId),
       );
+      if (
+        options?.startupSetupEpoch !== undefined &&
+        currentStartupSetupEpoch(profileId) !== options.startupSetupEpoch
+      ) {
+        await page.close().catch(Function.constVoid);
+        return;
+      }
       const allowedIds = new Set(enabledDirs.map((entry) => entry.extensionId));
       const verified = parseVerifiedExtensionPageUrl(rawUrl, allowedIds);
       const isWebUrl = /^https?:/i.test(rawUrl);
@@ -5077,7 +5108,16 @@ const make = Effect.gen(function* () {
           profileId,
           extensionId: input.extensionId,
           page: tab.page,
-          onExecute: () => recordExtensionTrigger(tab, profileId),
+          onExecute: async () => {
+            const fresh = await runPromise(assertExtensionTabActionable(input));
+            if (fresh.tab !== tab) {
+              throw new BrowserExtensionError({
+                reason: "not-found",
+                detail: "Browser tab is no longer available.",
+              });
+            }
+            recordExtensionTrigger(fresh.tab, fresh.profileId);
+          },
         }),
       catch: (cause) =>
         isBrowserExtensionError(cause)
@@ -5099,48 +5139,50 @@ const make = Effect.gen(function* () {
   const openExtensionOptions = Effect.fn("ServerBrowser.openExtensionOptions")(function* (
     input: BrowserExtensionOpenOptionsInput,
   ): Effect.fn.Return<void, BrowserExtensionError> {
-    const { tab, profileId, extension } = yield* assertExtensionTabActionable(input);
-    if (extension.optionsPagePath === undefined) {
-      return yield* new BrowserExtensionError({
-        reason: "not-found",
-        detail: `${extension.name} does not provide an options page.`,
-      });
-    }
-    const safePath = normalizeExtensionRelativePath(extension.optionsPagePath, {
-      allowSuffix: true,
-    });
-    if (safePath === null) {
-      return yield* new BrowserExtensionError({
-        reason: "manifest-unsupported",
-        detail: "Extension declares an invalid options page path.",
-      });
-    }
-    if (serverAtTabLimit()) {
-      return yield* new BrowserExtensionError({
-        reason: "runtime-error",
-        detail: "Too many browser tabs are open. Close a tab before opening extension options.",
-      });
-    }
-    const optionsUrl = `chrome-extension://${input.extensionId}/${safePath}`;
+    const { profileId, extension } = yield* assertExtensionTabActionable(input);
     yield* Effect.tryPromise({
       try: () =>
         extensionPopups.runForProfile(profileId, async () => {
-          recordExtensionTrigger(tab, profileId);
-          const page = await newManagedPage(tab.page.context());
+          const fresh = await runPromise(assertExtensionTabActionable(input));
+          if (fresh.extension.optionsPagePath === undefined) {
+            throw new BrowserExtensionError({
+              reason: "not-found",
+              detail: `${fresh.extension.name} does not provide an options page.`,
+            });
+          }
+          const safePath = normalizeExtensionRelativePath(fresh.extension.optionsPagePath, {
+            allowSuffix: true,
+          });
+          if (safePath === null) {
+            throw new BrowserExtensionError({
+              reason: "manifest-unsupported",
+              detail: "Extension declares an invalid options page path.",
+            });
+          }
+          if (serverAtTabLimit()) {
+            throw new BrowserExtensionError({
+              reason: "runtime-error",
+              detail:
+                "Too many browser tabs are open. Close a tab before opening extension options.",
+            });
+          }
+          recordExtensionTrigger(fresh.tab, fresh.profileId);
+          const optionsUrl = `chrome-extension://${input.extensionId}/${safePath}`;
+          const page = await newManagedPage(fresh.tab.page.context());
           try {
             await page.goto(optionsUrl, { waitUntil: "domcontentloaded", timeout: 10_000 });
             await runPromise(
               openTab({
-                threadId: tab.threadId,
+                threadId: fresh.tab.threadId,
                 runtime: "server",
-                profileId,
-                colorScheme: tab.colorScheme,
-                openerTabId: tab.tabId,
+                profileId: fresh.profileId,
+                colorScheme: fresh.tab.colorScheme,
+                openerTabId: fresh.tab.tabId,
                 beforePublish: (snapshot) =>
                   adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
                     page,
-                    openerTabId: tab.tabId,
-                    desktopMissed: tab.desktopMissed,
+                    openerTabId: fresh.tab.tabId,
+                    desktopMissed: fresh.tab.desktopMissed,
                     isExtensionPage: true,
                   }),
               }),
@@ -5151,11 +5193,13 @@ const make = Effect.gen(function* () {
           }
         }),
       catch: (cause) =>
-        new BrowserExtensionError({
-          reason: "runtime-error",
-          detail: `Could not open ${extension.name} options page.`,
-          cause,
-        }),
+        isBrowserExtensionError(cause)
+          ? cause
+          : new BrowserExtensionError({
+              reason: "runtime-error",
+              detail: `Could not open ${extension.name} options page.`,
+              cause,
+            }),
     });
   });
 

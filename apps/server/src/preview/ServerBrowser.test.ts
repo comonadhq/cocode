@@ -4271,6 +4271,16 @@ it.effect(
         pageSetupFailure = null;
         expect(Exit.isFailure(failExit)).toBe(true);
         yield* Effect.promise(() => orphanVerifyStarted.promise);
+
+        // Thread B opens the same profile BEFORE Setup A's orphan finishes verification:
+        // Setup A's invalidated epoch ensures the orphan closes instead of adopting into Thread B.
+        const threadB = ThreadId.make("thread-ext-after-fail");
+        const tabB = yield* browser.openPreview({
+          threadId: threadB,
+          runtime: "server",
+          profileId: failProfile,
+          url: "https://thread-b.test/",
+        });
         orphanVerifyGate.resolve();
         yield* Effect.promise(
           () =>
@@ -4280,6 +4290,55 @@ it.effect(
             }),
         );
         expect(orphanOnboardingPage.isClosed()).toBe(true);
+        expect((yield* manager.list({ threadId: threadB })).sessions.map((s) => s.tabId)).toEqual([
+          tabB.tabId,
+        ]);
+
+        // S12: Revalidate actionability inside the serialized options queue so releasing an
+        // agent-owned tab while queued fails with agent-controlled instead of opening options.
+        const agentTab = yield* manager.open({
+          threadId: threadB,
+          runtime: "server",
+          profileId: failProfile,
+          automationOwner: "agent-a",
+          url: "https://agent-owned.test/",
+        });
+        const agentViewer = yield* browser.attachViewer({
+          ...viewerInput(agentTab.tabId, true),
+          threadId: threadB,
+        });
+        yield* agentViewer.input({ type: "takeControl" });
+        const queueHold = Promise.withResolvers<void>();
+        const queueStarted = Promise.withResolvers<void>();
+        const tabBContext = contexts.find((ctx) => ctx.page.url() === "https://thread-b.test/")!;
+        tabBContext.page.goto.mockImplementationOnce(async (next: string) => {
+          queueStarted.resolve();
+          await queueHold.promise;
+          tabBContext.page.commit(next);
+        });
+        const firstOptionsFiber = yield* Effect.forkChild(
+          browser.openExtensionOptions({
+            threadId: threadB,
+            tabId: tabB.tabId,
+            extensionId: installedFail.extensionId,
+          }),
+        );
+        yield* Effect.promise(() => queueStarted.promise);
+        const queuedAgentOptionsFiber = yield* Effect.forkChild(
+          browser
+            .openExtensionOptions({
+              threadId: threadB,
+              tabId: agentTab.tabId,
+              extensionId: installedFail.extensionId,
+            })
+            .pipe(Effect.flip),
+        );
+        yield* Effect.yieldNow;
+        yield* agentViewer.input({ type: "releaseControl" });
+        queueHold.resolve();
+        yield* Fiber.join(firstOptionsFiber);
+        const queuedErr = yield* Fiber.join(queuedAgentOptionsFiber);
+        expect(queuedErr.reason).toBe("agent-controlled");
 
         const tabOneContext = contexts[0]!;
         const concurrentExtPage = makeContext(undefined, `${extOrigin}/welcome.html`).page;

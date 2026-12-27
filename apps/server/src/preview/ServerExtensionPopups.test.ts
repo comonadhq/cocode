@@ -3,6 +3,7 @@ import * as NodeEvents from "node:events";
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import type { Page } from "playwright-core";
@@ -376,6 +377,33 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
           { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
           { threadId: "thread-1", tabId: "tab-1", profileId: "default" },
         ]);
+
+        // S5: Popup input and delayed viewer re-attach serialize behind in-flight profile actions.
+        const order: Array<string> = [];
+        const holdProfile = Promise.withResolvers<void>();
+        const activeAction = popups.runForProfile("default", async () => {
+          order.push("action-start");
+          await holdProfile.promise;
+          order.push("action-end");
+        });
+        const inputFiber = yield* Effect.forkChild(
+          viewer.input({
+            type: "key",
+            action: "down",
+            key: "Enter",
+            code: "Enter",
+            keyCode: 13,
+            modifiers: 0,
+          }),
+        );
+        yield* Effect.yieldNow;
+        expect(order).toEqual(["action-start"]);
+        expect(interactions).toHaveLength(3);
+        holdProfile.resolve();
+        yield* Effect.promise(() => activeAction);
+        yield* Fiber.join(inputFiber);
+        expect(order).toEqual(["action-start", "action-end"]);
+        expect(interactions).toHaveLength(4);
       }).pipe(Effect.scoped),
   );
 
@@ -403,7 +431,9 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
           profileId: "work",
           extensionId: VALID_EXT_ID,
           page: fixture.page,
-          onExecute: () => order.push("first"),
+          onExecute: () => {
+            order.push("first");
+          },
         });
         const secondOptions = popups.runForProfile("work", async () => {
           order.push("options");
@@ -414,7 +444,9 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
           profileId: "work",
           extensionId: VALID_EXT_ID,
           page: fixture.page,
-          onExecute: () => order.push("third"),
+          onExecute: () => {
+            order.push("third");
+          },
         });
         yield* Effect.promise(() => Promise.resolve());
         expect(order).toEqual(["first"]);

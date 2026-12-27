@@ -338,10 +338,10 @@ export class ServerExtensionPopups {
     readonly profileId: string;
     readonly extensionId: BrowserExtensionId;
     readonly page: Page;
-    readonly onExecute?: () => void;
+    readonly onExecute?: () => void | Promise<void>;
   }): Promise<BrowserExtensionTriggerActionResult> {
     return this.runSerialized(input.profileId, async () => {
-      input.onExecute?.();
+      await input.onExecute?.();
       // Clicking the same extension action while its popup is open toggles it closed.
       const existingSame = [...this.popups.values()].find(
         (popup) =>
@@ -620,6 +620,7 @@ export class ServerExtensionPopups {
       this.popups,
       (popup) => this.destroyPopup(popup),
       (popup, ttlMs) => this.scheduleUnattachedExpiry(popup, ttlMs),
+      (profileId, work) => this.runSerialized(profileId, work),
       this.onInteraction,
       input,
     );
@@ -658,6 +659,7 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
   popups: ReadonlyMap<string, ActivePopupSession>,
   destroyPopup: (popup: ActivePopupSession) => Promise<void>,
   scheduleUnattachedExpiry: (popup: ActivePopupSession, ttlMs: number) => void,
+  runForProfile: <A>(profileId: string, work: () => Promise<A>) => Promise<A>,
   onInteraction: ServerExtensionPopupsOptions["onInteraction"],
   input: {
     readonly threadId: string;
@@ -687,11 +689,23 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
     popup.unattachedTimer = undefined;
   }
   popup.attached = true;
-  onInteraction?.({
-    threadId: popup.threadId,
-    tabId: popup.tabId,
-    profileId: popup.profileId,
-  });
+  yield* Effect.promise(() =>
+    runForProfile(popup.profileId, async () => {
+      if (!popup.closed && popup.attached) {
+        onInteraction?.({
+          threadId: popup.threadId,
+          tabId: popup.tabId,
+          profileId: popup.profileId,
+        });
+      }
+    }),
+  );
+  if (popup.closed) {
+    return yield* new BrowserExtensionError({
+      reason: "not-found",
+      detail: "Extension popup is no longer open.",
+    });
+  }
 
   const output = yield* Queue.make<ServerExtensionPopupOutput>({
     capacity: POPUP_OUTPUT_CAPACITY,
@@ -785,29 +799,37 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
     switch (message["type"]) {
       case "mouse": {
         const action = message["action"];
-        if (action === "down" || action === "up") {
-          onInteraction?.({
-            threadId: popup.threadId,
-            tabId: popup.tabId,
-            profileId: popup.profileId,
-          });
-        }
         const type =
           action === "down" ? "mousePressed" : action === "up" ? "mouseReleased" : "mouseMoved";
         const rawBtn = String(message["button"] ?? "none");
         const button =
           rawBtn === "left" || rawBtn === "middle" || rawBtn === "right" ? rawBtn : "none";
-        await popup.childCdp
-          .send("Input.dispatchMouseEvent", {
-            type,
-            x: num(message["x"]),
-            y: num(message["y"]),
-            button,
-            buttons: num(message["buttons"]),
-            clickCount: num(message["clickCount"], type === "mouseMoved" ? 0 : 1),
-            modifiers,
-          })
-          .catch(Function.constVoid);
+        const dispatch = async () => {
+          if (popup.closed) return;
+          if (action === "down" || action === "up") {
+            onInteraction?.({
+              threadId: popup.threadId,
+              tabId: popup.tabId,
+              profileId: popup.profileId,
+            });
+          }
+          await popup.childCdp
+            .send("Input.dispatchMouseEvent", {
+              type,
+              x: num(message["x"]),
+              y: num(message["y"]),
+              button,
+              buttons: num(message["buttons"]),
+              clickCount: num(message["clickCount"], type === "mouseMoved" ? 0 : 1),
+              modifiers,
+            })
+            .catch(Function.constVoid);
+        };
+        if (action === "down" || action === "up") {
+          await runForProfile(popup.profileId, dispatch);
+        } else {
+          await dispatch();
+        }
         if (action === "up") void syncPopupSize();
         return;
       }
@@ -824,46 +846,51 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
           .catch(Function.constVoid);
         return;
       case "key": {
-        onInteraction?.({
-          threadId: popup.threadId,
-          tabId: popup.tabId,
-          profileId: popup.profileId,
-        });
         const key = typeof message["key"] === "string" ? message["key"] : "";
         const code = typeof message["code"] === "string" ? message["code"] : "";
         const text = typeof message["text"] === "string" ? message["text"] : undefined;
-        if (message["action"] === "up") {
-          await popup.childCdp
-            .send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers })
-            .catch(Function.constVoid);
-          return;
-        }
-        await popup.childCdp
-          .send("Input.dispatchKeyEvent", {
-            type: text ? "keyDown" : "rawKeyDown",
-            key,
-            code,
-            modifiers,
-            ...(text ? { text, unmodifiedText: text } : {}),
-            windowsVirtualKeyCode: num(
-              message["keyCode"],
-              key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0,
-            ),
-          })
-          .catch(Function.constVoid);
-        void syncPopupSize();
-        return;
-      }
-      case "paste":
-        if (typeof message["text"] === "string" && message["text"].length > 0) {
+        await runForProfile(popup.profileId, async () => {
+          if (popup.closed) return;
           onInteraction?.({
             threadId: popup.threadId,
             tabId: popup.tabId,
             profileId: popup.profileId,
           });
+          if (message["action"] === "up") {
+            await popup.childCdp
+              .send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers })
+              .catch(Function.constVoid);
+            return;
+          }
           await popup.childCdp
-            .send("Input.insertText", { text: message["text"] })
+            .send("Input.dispatchKeyEvent", {
+              type: text ? "keyDown" : "rawKeyDown",
+              key,
+              code,
+              modifiers,
+              ...(text ? { text, unmodifiedText: text } : {}),
+              windowsVirtualKeyCode: num(
+                message["keyCode"],
+                key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0,
+              ),
+            })
             .catch(Function.constVoid);
+        });
+        if (message["action"] !== "up") void syncPopupSize();
+        return;
+      }
+      case "paste":
+        if (typeof message["text"] === "string" && message["text"].length > 0) {
+          const text = message["text"];
+          await runForProfile(popup.profileId, async () => {
+            if (popup.closed) return;
+            onInteraction?.({
+              threadId: popup.threadId,
+              tabId: popup.tabId,
+              profileId: popup.profileId,
+            });
+            await popup.childCdp.send("Input.insertText", { text }).catch(Function.constVoid);
+          });
           void syncPopupSize();
         }
         return;
