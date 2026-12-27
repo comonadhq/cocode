@@ -24,6 +24,7 @@ import * as Clipboard from "expo-clipboard";
 import { mSource, msg, T, useGT, useMessages, type M } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Image, Platform, Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -81,9 +82,23 @@ async function runCommand<A, E>(
   }
 }
 
-function buildPopupStreamDocument(wsUrl: string, background: string): string {
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function buildPopupStreamDocument(
+  wsUrl: string,
+  background: string,
+  labels: { readonly popup: string; readonly popupInput: string },
+): string {
   const safeUrl = JSON.stringify(wsUrl).replace(/</g, "\\u003c");
   const safeBg = JSON.stringify(background).replace(/</g, "\\u003c");
+  const popupLabel = escapeHtmlAttr(labels.popup);
+  const popupInputLabel = escapeHtmlAttr(labels.popupInput);
   // oxlint-disable-next-line cocode/no-untranslated-copy -- Embedded WebView document for streaming extension popup frames
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
@@ -91,7 +106,7 @@ function buildPopupStreamDocument(wsUrl: string, background: string): string {
   body { display: flex; align-items: center; justify-content: center; }
   canvas { max-width: 100%; max-height: 100%; object-fit: contain; touch-action: none; }
   textarea { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
-</style></head><body><canvas id="c"></canvas><textarea id="i" autocomplete="off" autocapitalize="none"></textarea><script>
+</style></head><body><canvas id="c" role="img" aria-label="${popupLabel}"></canvas><textarea id="i" aria-label="${popupInputLabel}" autocomplete="off" autocapitalize="none"></textarea><script>
 (function(){
   document.body.style.background = ${safeBg};
   var canvas = document.getElementById("c");
@@ -349,150 +364,155 @@ export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
 
   return (
     <Sheet
-      title={activePopup ? activePopup.extensionName : gt`Extensions`}
+      title={gt`Extensions`}
       fullHeight={activePopup !== null}
       onClose={handleCloseSheet}
+      pages={
+        activePopup !== null
+          ? [
+              {
+                key: activePopup.popupId,
+                title: activePopup.extensionName,
+                onBack: dismissPopup,
+                children: (
+                  <MobileExtensionPopupStreamView
+                    environmentId={environmentId}
+                    threadId={threadId}
+                    tabId={tab.tabId}
+                    popup={activePopup}
+                    background={background}
+                    onGone={handleCloseSheet}
+                  />
+                ),
+              },
+            ]
+          : undefined
+      }
     >
-      {activePopup !== null ? (
-        <MobileExtensionPopupStreamView
-          environmentId={environmentId}
-          threadId={threadId}
-          tabId={tab.tabId}
-          popup={activePopup}
-          background={background}
-          onBack={dismissPopup}
-          onGone={handleCloseSheet}
-        />
-      ) : (
-        <SheetScrollView className="flex-1" contentContainerStyle={{ padding: 16, gap: 16 }}>
-          {policyDenial !== undefined ? (
-            <View className="rounded-2xl border border-border-subtle bg-secondary p-4">
-              <AppText className="text-sm text-foreground-muted">{policyDenial}</AppText>
-            </View>
-          ) : isIncognito ? (
-            <View className="rounded-2xl border border-border-subtle bg-secondary p-4">
-              <AppText className="text-sm text-foreground-muted">
-                <T>Extensions are disabled in Incognito profiles.</T>
+      <SheetScrollView className="flex-1" contentContainerStyle={{ padding: 16, gap: 16 }}>
+        {policyDenial !== undefined ? (
+          <View className="rounded-2xl border border-border-subtle bg-secondary p-4">
+            <AppText className="text-sm text-foreground-muted">{policyDenial}</AppText>
+          </View>
+        ) : isIncognito ? (
+          <View className="rounded-2xl border border-border-subtle bg-secondary p-4">
+            <AppText className="text-sm text-foreground-muted">
+              <T>Extensions are disabled in Incognito profiles.</T>
+            </AppText>
+          </View>
+        ) : (
+          <>
+            <View className="gap-3 rounded-2xl border border-border-subtle bg-secondary p-4">
+              <AppText className="text-sm font-cocode-medium text-foreground">
+                {suspended ? gt`Extensions are Hard Stopped` : gt`Extension runtime`}
               </AppText>
+              <AppText className="text-xs text-foreground-muted">
+                {suspended
+                  ? gt`All extensions are stopped for this profile. Your per-extension settings are preserved until you resume.`
+                  : gt`Stop all extensions immediately for this profile without losing your enabled list.`}
+              </AppText>
+              <Button
+                label={suspended ? gt`Resume extensions` : gt`Hard Stop all extensions`}
+                tone={suspended ? "primary" : "danger"}
+                fullWidth
+                loading={busyKey === "hard-stop"}
+                disabled={!canOperate || (busyKey !== null && busyKey !== "hard-stop")}
+                onPress={() => void handleToggleSuspended(!suspended)}
+              />
             </View>
-          ) : (
-            <>
-              <View className="gap-3 rounded-2xl border border-border-subtle bg-secondary p-4">
-                <AppText className="text-sm font-cocode-medium text-foreground">
-                  {suspended ? gt`Extensions are Hard Stopped` : gt`Extension runtime`}
+
+            {errorMessage !== null ? (
+              <AppText className="text-xs text-danger">{errorMessage}</AppText>
+            ) : null}
+            {query.error !== null ? (
+              <AppText className="text-xs text-danger">{query.error}</AppText>
+            ) : null}
+
+            {extensions.length === 0 ? (
+              <View className="rounded-2xl border border-border-subtle bg-secondary p-4">
+                <AppText className="text-sm text-foreground-muted">
+                  <T>No extensions installed in this profile.</T>
                 </AppText>
-                <AppText className="text-xs text-foreground-muted">
-                  {suspended
-                    ? gt`All extensions are stopped for this profile. Your per-extension settings are preserved until you resume.`
-                    : gt`Stop all extensions immediately for this profile without losing your enabled list.`}
-                </AppText>
-                <Button
-                  label={suspended ? gt`Resume extensions` : gt`Hard Stop all extensions`}
-                  tone={suspended ? "primary" : "danger"}
-                  fullWidth
-                  loading={busyKey === "hard-stop"}
-                  disabled={!canOperate || (busyKey !== null && busyKey !== "hard-stop")}
-                  onPress={() => void handleToggleSuspended(!suspended)}
-                />
               </View>
-
-              {errorMessage !== null ? (
-                <AppText className="text-xs text-danger">{errorMessage}</AppText>
-              ) : null}
-              {query.error !== null ? (
-                <AppText className="text-xs text-danger">{query.error}</AppText>
-              ) : null}
-
-              {extensions.length === 0 ? (
-                <View className="rounded-2xl border border-border-subtle bg-secondary p-4">
-                  <AppText className="text-sm text-foreground-muted">
-                    <T>No extensions installed in this profile.</T>
-                  </AppText>
-                </View>
-              ) : (
-                <View className="overflow-hidden rounded-2xl border border-border-subtle bg-secondary">
-                  {extensions.map((extension, index) => {
-                    const iconUri = extension.action?.defaultIconDataUrl ?? extension.iconDataUrl;
-                    const canRun =
-                      canOperate && !suspended && extension.enabled && busyKey === null;
-                    return (
-                      <View
-                        key={extension.extensionId}
-                        className={index > 0 ? "border-t border-border-subtle" : undefined}
+            ) : (
+              <View className="overflow-hidden rounded-2xl border border-border-subtle bg-secondary">
+                {extensions.map((extension, index) => {
+                  const iconUri = extension.action?.defaultIconDataUrl ?? extension.iconDataUrl;
+                  const canRun = canOperate && !suspended && extension.enabled && busyKey === null;
+                  return (
+                    <View
+                      key={extension.extensionId}
+                      className={index > 0 ? "border-t border-border-subtle" : undefined}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={extension.name}
+                        disabled={!canRun}
+                        onPress={() => void handleTrigger(extension)}
+                        className="flex-row items-center gap-3 px-4 pt-3.5 pb-2 active:opacity-70"
                       >
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={extension.name}
-                          disabled={!canRun}
-                          onPress={() => void handleTrigger(extension)}
-                          className="flex-row items-center gap-3 px-4 pt-3.5 pb-2 active:opacity-70"
-                        >
-                          {iconUri ? (
-                            <Image
-                              source={{ uri: iconUri }}
-                              className="size-6 rounded-md"
-                              accessibilityIgnoresInvertColors
+                        {iconUri ? (
+                          <Image
+                            source={{ uri: iconUri }}
+                            className="size-6 rounded-md"
+                            accessibilityIgnoresInvertColors
+                          />
+                        ) : (
+                          <View className="size-6 items-center justify-center rounded-md bg-subtle">
+                            <SymbolView
+                              name={{ ios: "puzzlepiece.extension", android: "build" }}
+                              size={16}
+                              tintColorClassName="accent-icon"
                             />
+                          </View>
+                        )}
+                        <View className="min-w-0 flex-1">
+                          <AppText
+                            className={
+                              canRun
+                                ? "text-base font-cocode-medium text-foreground"
+                                : "text-base font-cocode-medium text-foreground-muted"
+                            }
+                          >
+                            {extension.name}
+                          </AppText>
+                          {extension.loadError ? (
+                            <AppText className="text-xs text-danger">{extension.loadError}</AppText>
                           ) : (
-                            <View className="size-6 items-center justify-center rounded-md bg-subtle">
-                              <SymbolView
-                                name={{ ios: "puzzlepiece.extension", android: "build" }}
-                                size={16}
-                                tintColorClassName="accent-icon"
-                              />
-                            </View>
-                          )}
-                          <View className="min-w-0 flex-1">
-                            <AppText
-                              className={
-                                canRun
-                                  ? "text-base font-cocode-medium text-foreground"
-                                  : "text-base font-cocode-medium text-foreground-muted"
-                              }
-                            >
-                              {extension.name}
+                            <AppText className="text-xs text-foreground-muted">
+                              {suspended
+                                ? gt`Hard Stopped`
+                                : extension.enabled
+                                  ? gt`Tap to open`
+                                  : gt`Disabled`}
                             </AppText>
-                            {extension.loadError ? (
-                              <AppText className="text-xs text-danger">
-                                {extension.loadError}
-                              </AppText>
-                            ) : (
-                              <AppText className="text-xs text-foreground-muted">
-                                {suspended
-                                  ? gt`Hard Stopped`
-                                  : extension.enabled
-                                    ? gt`Tap to open`
-                                    : gt`Disabled`}
-                              </AppText>
-                            )}
-                          </View>
-                        </Pressable>
-                        <ListToggleRow
-                          label={gt`Enabled`}
-                          value={extension.enabled}
-                          disabled={!canWrite || busyKey !== null}
-                          onValueChange={(enabled) => void handleToggleEnabled(extension, enabled)}
-                        />
-                        {extension.optionsPagePath !== undefined ? (
-                          <View className="px-4 pb-3">
-                            <Button
-                              label={gt`Options`}
-                              tone="secondary"
-                              size="compact"
-                              disabled={!canOperate || suspended || busyKey !== null}
-                              onPress={() => void handleOpenOptions(extension)}
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-            </>
-          )}
-        </SheetScrollView>
-      )}
+                          )}
+                        </View>
+                      </Pressable>
+                      <ListToggleRow
+                        label={gt`Enabled`}
+                        value={extension.enabled}
+                        disabled={!canWrite || busyKey !== null}
+                        onValueChange={(enabled) => void handleToggleEnabled(extension, enabled)}
+                      />
+                      {extension.optionsPagePath !== undefined ? (
+                        <View className="px-4 pb-3">
+                          <Button
+                            label={gt`Options`}
+                            tone="secondary"
+                            disabled={!canOperate || suspended || busyKey !== null}
+                            onPress={() => void handleOpenOptions(extension)}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </>
+        )}
+      </SheetScrollView>
     </Sheet>
   );
 }
@@ -503,10 +523,10 @@ function MobileExtensionPopupStreamView(props: {
   readonly tabId: string;
   readonly popup: ActiveMobilePopup;
   readonly background: string;
-  readonly onBack: () => void;
   readonly onGone: () => void;
 }) {
   const gt = useGT();
+  const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView<object>>(null);
   const { access, error, refresh } = usePreviewStreamAccess(props.environmentId);
   const [hasFrame, setHasFrame] = useState(false);
@@ -549,21 +569,15 @@ function MobileExtensionPopupStreamView(props: {
   };
   const wsUrl = extensionPopupStreamUrl(target);
   const source = {
-    html: buildPopupStreamDocument(wsUrl, props.background),
+    html: buildPopupStreamDocument(wsUrl, props.background, {
+      popup: props.popup.extensionName,
+      popupInput: gt`Extension popup input`,
+    }),
     baseUrl: Platform.OS === "android" ? "https://localhost/" : "file:///",
   };
 
   return (
-    <View className="flex-1">
-      <View className="flex-row items-center justify-between gap-2 border-b border-border-subtle px-4 py-2">
-        <Button label={gt`Back`} tone="text" size="compact" onPress={props.onBack} />
-        <Button
-          label={gt({ context: "verb" })`Paste`}
-          tone="secondary"
-          size="compact"
-          onPress={handlePaste}
-        />
-      </View>
+    <View className="flex-1" style={{ paddingTop: Platform.OS === "ios" ? 76 : 0 }}>
       <View className="relative flex-1">
         <WebView<object>
           ref={webViewRef}
@@ -588,6 +602,17 @@ function MobileExtensionPopupStreamView(props: {
             <AppActivityIndicator colorClassName="accent-icon" />
           </View>
         ) : null}
+      </View>
+      <View
+        className="border-t border-border-subtle bg-sheet px-4 pt-3"
+        style={{ paddingBottom: Math.max(16, insets.bottom) }}
+      >
+        <Button
+          label={gt({ context: "verb" })`Paste`}
+          tone="secondary"
+          fullWidth
+          onPress={handlePaste}
+        />
       </View>
     </View>
   );

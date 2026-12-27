@@ -727,8 +727,8 @@ export function PreviewExtensionsControl(props: PreviewExtensionsControlProps) {
                             type="button"
                             disabled={!canRun}
                             className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none hover:text-foreground disabled:cursor-default disabled:opacity-60"
-                            onClick={(event) =>
-                              void handleTriggerExtension(extension, event.currentTarget)
+                            onClick={() =>
+                              void handleTriggerExtension(extension, menuTriggerRef.current)
                             }
                           >
                             <ExtensionGlyph

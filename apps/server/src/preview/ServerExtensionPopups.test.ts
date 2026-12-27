@@ -1,16 +1,128 @@
-import { describe, expect, it } from "vite-plus/test";
+import * as NodeEvents from "node:events";
+
+import { describe, expect, it, vi } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
+import type { Page } from "playwright-core";
 
 import {
   clampPopupDimensions,
   parseVerifiedExtensionPageUrl,
+  SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS,
   SERVER_EXTENSION_POPUP_MAX_HEIGHT,
   SERVER_EXTENSION_POPUP_MAX_WIDTH,
   SERVER_EXTENSION_POPUP_MIN_HEIGHT,
   SERVER_EXTENSION_POPUP_MIN_WIDTH,
+  ServerExtensionPopups,
 } from "./ServerExtensionPopups.ts";
 
 const VALID_EXT_ID = "aeblfdkhhhdcdjpifhhbdiojplfjncoa";
 const OTHER_EXT_ID = "cjpalhdlnbpafiamejdnhcphjbkeiagm";
+
+function makeFakePopupFixture(extensionId = VALID_EXT_ID) {
+  const closedTargets: string[] = [];
+  const childMethods: string[] = [];
+  const childEmitter = new NodeEvents.EventEmitter();
+  const childSession = {
+    async send(method: string) {
+      childMethods.push(method);
+      if (method === "Runtime.evaluate") {
+        return { result: { value: { w: 280, h: 180 } } };
+      }
+      return {};
+    },
+    on(event: string, listener: (payload: Record<string, unknown>) => void) {
+      childEmitter.on(event, listener);
+    },
+    off(event: string, listener: (payload: Record<string, unknown>) => void) {
+      childEmitter.off(event, listener);
+    },
+  };
+
+  const browserCdpEmitter = new NodeEvents.EventEmitter();
+  const browserCdp = Object.assign(browserCdpEmitter, {
+    _connection: {
+      toImpl: () => ({
+        _session: {
+          createChildSession: () => childSession,
+        },
+      }),
+    },
+    async send(method: string, params?: Record<string, unknown>) {
+      if (method === "Target.getTargets") {
+        const filter = params?.["filter"] as ReadonlyArray<{ readonly type?: string }> | undefined;
+        if (filter?.[0]?.type === "tab") {
+          return {
+            targetInfos: [
+              {
+                targetId: "tab-target-1",
+                type: "tab",
+                url: "http://localhost:18999/",
+                browserContextId: "ctx-1",
+              },
+            ],
+          };
+        }
+        return { targetInfos: [] };
+      }
+      if (method === "Target.setDiscoverTargets") return {};
+      if (method === "Extensions.triggerAction") {
+        queueMicrotask(() => {
+          browserCdpEmitter.emit("Target.targetCreated", {
+            targetInfo: {
+              targetId: "popup-target-1",
+              type: "page",
+              url: `chrome-extension://${extensionId}/popup.html`,
+              browserContextId: "ctx-1",
+            },
+          });
+        });
+        return {};
+      }
+      if (method === "Target.attachToTarget") {
+        return { sessionId: "child-session-1" };
+      }
+      if (method === "Target.closeTarget") {
+        closedTargets.push(String(params?.["targetId"] ?? ""));
+        return {};
+      }
+      return {};
+    },
+    async detach() {},
+  });
+
+  const pageCdp = {
+    async send(method: string) {
+      if (method === "Target.getTargetInfo") {
+        return {
+          targetInfo: {
+            targetId: "page-target-1",
+            type: "page",
+            url: "http://localhost:18999/",
+            browserContextId: "ctx-1",
+          },
+        };
+      }
+      return {};
+    },
+    async detach() {},
+  };
+
+  const page = {
+    url: () => "http://localhost:18999/",
+    bringToFront: async () => {},
+    context: () => ({
+      browser: () => ({
+        newBrowserCDPSession: async () => browserCdp,
+      }),
+      newCDPSession: async () => pageCdp,
+    }),
+  } as unknown as Page;
+
+  return { page, closedTargets, childMethods };
+}
 
 describe("ServerExtensionPopups helpers", () => {
   it("clamps popup dimensions within allowed viewport bounds", () => {
@@ -46,4 +158,127 @@ describe("ServerExtensionPopups helpers", () => {
     expect(parseVerifiedExtensionPageUrl("https://example.com/options.html", allowed)).toBeNull();
     expect(parseVerifiedExtensionPageUrl("javascript:alert(1)", allowed)).toBeNull();
   });
+});
+
+describe("ServerExtensionPopups viewer lifecycle", () => {
+  it.effect(
+    "keeps popup alive across brief viewer disconnect so StrictMode or reconnect can re-attach, then destroys after grace expires",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          vi.useFakeTimers();
+        }),
+        () =>
+          Effect.gen(function* () {
+            const fixture = makeFakePopupFixture();
+            const popups = new ServerExtensionPopups();
+            const triggered = yield* Effect.promise(() =>
+              popups.triggerAction({
+                threadId: "thread-1",
+                tabId: "tab-1",
+                profileId: "default",
+                extensionId: VALID_EXT_ID,
+                page: fixture.page,
+              }),
+            );
+            expect(triggered.outcome).toBe("popup");
+            if (triggered.outcome !== "popup") return;
+
+            const scope1 = yield* Scope.make();
+            const viewer1 = yield* popups
+              .attachViewer({
+                threadId: "thread-1",
+                tabId: "tab-1",
+                popupId: triggered.popup.popupId,
+                maxWidth: 800,
+                maxHeight: 600,
+                quality: 80,
+              })
+              .pipe(Scope.provide(scope1));
+            expect(yield* Queue.take(viewer1.output)).toEqual({
+              _tag: "viewport",
+              width: 280,
+              height: 180,
+            });
+
+            yield* Scope.close(scope1, Exit.void);
+            expect(fixture.closedTargets).toEqual([]);
+
+            yield* Effect.promise(() =>
+              vi.advanceTimersByTimeAsync(SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS - 100),
+            );
+            expect(fixture.closedTargets).toEqual([]);
+
+            const scope2 = yield* Scope.make();
+            const viewer2 = yield* popups
+              .attachViewer({
+                threadId: "thread-1",
+                tabId: "tab-1",
+                popupId: triggered.popup.popupId,
+                maxWidth: 800,
+                maxHeight: 600,
+                quality: 80,
+              })
+              .pipe(Scope.provide(scope2));
+            expect(yield* Queue.take(viewer2.output)).toEqual({
+              _tag: "viewport",
+              width: 280,
+              height: 180,
+            });
+
+            yield* Scope.close(scope2, Exit.void);
+            yield* Effect.promise(() =>
+              vi.advanceTimersByTimeAsync(SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS),
+            );
+            expect(fixture.closedTargets).toEqual(["popup-target-1"]);
+
+            const afterGone = yield* Effect.exit(
+              Effect.scoped(
+                popups.attachViewer({
+                  threadId: "thread-1",
+                  tabId: "tab-1",
+                  popupId: triggered.popup.popupId,
+                  maxWidth: 800,
+                  maxHeight: 600,
+                  quality: 80,
+                }),
+              ),
+            );
+            expect(Exit.isFailure(afterGone)).toBe(true);
+          }),
+        () =>
+          Effect.sync(() => {
+            vi.useRealTimers();
+          }),
+      ),
+  );
+
+  it.effect(
+    "destroys popup immediately on explicit closePopup without waiting for disconnect grace",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeFakePopupFixture();
+        const popups = new ServerExtensionPopups();
+        const triggered = yield* Effect.promise(() =>
+          popups.triggerAction({
+            threadId: "thread-1",
+            tabId: "tab-1",
+            profileId: "default",
+            extensionId: VALID_EXT_ID,
+            page: fixture.page,
+          }),
+        );
+        expect(triggered.outcome).toBe("popup");
+        if (triggered.outcome !== "popup") return;
+
+        yield* Effect.promise(() =>
+          popups.closePopup({
+            threadId: "thread-1",
+            tabId: "tab-1",
+            popupId: triggered.popup.popupId,
+          }),
+        );
+        expect(fixture.closedTargets).toEqual(["popup-target-1"]);
+      }),
+  );
 });

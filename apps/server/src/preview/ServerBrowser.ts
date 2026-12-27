@@ -758,6 +758,19 @@ const make = Effect.gen(function* () {
 
   const extensionPopups = new ServerExtensionPopups();
   const knownPages = new WeakSet<Page>();
+  const pendingOwnNewPages = new WeakMap<BrowserContext, number>();
+  const newManagedPage = async (context: BrowserContext): Promise<Page> => {
+    pendingOwnNewPages.set(context, (pendingOwnNewPages.get(context) ?? 0) + 1);
+    try {
+      const page = await context.newPage();
+      knownPages.add(page);
+      return page;
+    } finally {
+      const remaining = (pendingOwnNewPages.get(context) ?? 1) - 1;
+      if (remaining <= 0) pendingOwnNewPages.delete(context);
+      else pendingOwnNewPages.set(context, remaining);
+    }
+  };
   const isExtensionTab = (tab: ServerTab): boolean =>
     tab.isExtensionPage || tab.page.url().startsWith("chrome-extension://");
 
@@ -795,6 +808,10 @@ const make = Effect.gen(function* () {
       ),
     onPersistentContextCreated: (profileId, context) => {
       context.on("page", (page) => {
+        if ((pendingOwnNewPages.get(context) ?? 0) > 0) {
+          knownPages.add(page);
+          return;
+        }
         void adoptExtensionCreatedPage(profileId, page);
       });
     },
@@ -1439,7 +1456,7 @@ const make = Effect.gen(function* () {
       ));
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
-    const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
+    const page = adopted?.page ?? desktop?.page ?? (await newManagedPage(context));
     knownPages.add(page);
     if (!desktop) opened.push(() => page.close());
     if (!desktop) await contextsProvider.grantPreviewPermissions(context, page);
@@ -2125,6 +2142,9 @@ const make = Effect.gen(function* () {
     if (knownPages.has(page)) return;
     knownPages.add(page);
     try {
+      // Regular web window.open() popups belong to page.on("popup"), not extension tab adoption.
+      const opener = await page.opener().catch(() => null);
+      if (opener !== null) return;
       if (page.url() === "about:blank" || page.url() === "") {
         await page
           .waitForLoadState("domcontentloaded", { timeout: 1_500 })
@@ -2132,6 +2152,7 @@ const make = Effect.gen(function* () {
       }
       if (page.isClosed()) return;
       const rawUrl = page.url();
+      if (rawUrl === "about:blank" || rawUrl === "") return;
       const enabledDirs = await runPromise(
         extensionStore.enabledExtensionDirs(profileId, profileId),
       );
@@ -4902,8 +4923,7 @@ const make = Effect.gen(function* () {
     const optionsUrl = `chrome-extension://${input.extensionId}/${safePath}`;
     yield* Effect.tryPromise({
       try: async () => {
-        const page = await tab.page.context().newPage();
-        knownPages.add(page);
+        const page = await newManagedPage(tab.page.context());
         try {
           await page.goto(optionsUrl, { waitUntil: "domcontentloaded", timeout: 10_000 });
           await runPromise(

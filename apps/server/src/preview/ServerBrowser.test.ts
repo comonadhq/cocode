@@ -73,6 +73,7 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
           const list = openByProfile.get(profileId) ?? [];
           list.push(context);
           openByProfile.set(profileId, list);
+          options.onPersistentContextCreated?.(profileId, context as unknown as BrowserContext);
         }
         return context as unknown as BrowserContext;
       },
@@ -253,6 +254,7 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
       throw new Error("Unexpected locator action");
     }),
     isClosed: () => closed,
+    opener: vi.fn(async () => null),
     // Models Playwright: unload handlers always run, but `beforeunload` only with
     // `runBeforeUnload`, and a guarding page stays open behind a `beforeunload` dialog.
     beforeUnload: "none" as "none" | "listen" | "guard",
@@ -295,11 +297,20 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
       events.emit("dialog", dialog);
     }),
   };
+  const contextEvents = new NodeEvents.EventEmitter();
   const context = {
     page,
     sessions,
     cssViewport,
-    newPage: async () => page as unknown as Page,
+    on: (name: string, callback: (...args: unknown[]) => void) => contextEvents.on(name, callback),
+    off: (name: string, callback: (...args: unknown[]) => void) =>
+      contextEvents.off(name, callback),
+    emit: (name: string, ...args: unknown[]) => contextEvents.emit(name, ...args),
+    newPage: async () => {
+      // Mirrors Playwright: BrowserContext emits "page" before newPage() resolves.
+      contextEvents.emit("page", page);
+      return page as unknown as Page;
+    },
     grantPermissions: vi.fn(async () => {}),
     newCDPSession: async (_target: unknown) => {
       const session = makeSession(cssViewport);

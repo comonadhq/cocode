@@ -19,6 +19,7 @@ export const SERVER_EXTENSION_POPUP_MIN_WIDTH = 240;
 export const SERVER_EXTENSION_POPUP_MAX_WIDTH = 800;
 export const SERVER_EXTENSION_POPUP_MIN_HEIGHT = 120;
 export const SERVER_EXTENSION_POPUP_MAX_HEIGHT = 600;
+export const SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS = 1_500;
 const POPUP_DEFAULT_WIDTH = 380;
 const POPUP_DEFAULT_HEIGHT = 520;
 const POPUP_DISCOVERY_TIMEOUT_MS = 1_200;
@@ -272,6 +273,17 @@ export class ServerExtensionPopups {
     return result;
   }
 
+  private scheduleUnattachedExpiry(popup: ActivePopupSession, ttlMs: number): void {
+    if (popup.unattachedTimer !== undefined) {
+      clearTimeout(popup.unattachedTimer);
+    }
+    popup.unattachedTimer = setTimeout(() => {
+      if (!popup.attached && !popup.closed) {
+        void this.destroyPopup(popup);
+      }
+    }, ttlMs);
+  }
+
   private async destroyPopup(popup: ActivePopupSession): Promise<void> {
     if (popup.closed) return;
     popup.closed = true;
@@ -447,11 +459,7 @@ export class ServerExtensionPopups {
           popup.cleanupListener = () => {
             browserCdp.off("Target.targetDestroyed", onDestroyed);
           };
-          popup.unattachedTimer = setTimeout(() => {
-            if (!popup.attached) {
-              void this.destroyPopup(popup);
-            }
-          }, POPUP_UNATTACHED_TTL_MS);
+          this.scheduleUnattachedExpiry(popup, POPUP_UNATTACHED_TTL_MS);
 
           this.popups.set(popupId, popup);
           keepBrowserCdp = true;
@@ -496,7 +504,12 @@ export class ServerExtensionPopups {
     readonly maxHeight: number;
     readonly quality: number;
   }): Effect.Effect<ServerExtensionPopupViewer, BrowserExtensionError, Scope.Scope> {
-    return attachPopupViewer(this.popups, (popup) => this.destroyPopup(popup), input);
+    return attachPopupViewer(
+      this.popups,
+      (popup) => this.destroyPopup(popup),
+      (popup, ttlMs) => this.scheduleUnattachedExpiry(popup, ttlMs),
+      input,
+    );
   }
 
   async closePopup(input: {
@@ -531,6 +544,7 @@ export class ServerExtensionPopups {
 const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(function* (
   popups: ReadonlyMap<string, ActivePopupSession>,
   destroyPopup: (popup: ActivePopupSession) => Promise<void>,
+  scheduleUnattachedExpiry: (popup: ActivePopupSession, ttlMs: number) => void,
   input: {
     readonly threadId: string;
     readonly tabId: string;
@@ -633,8 +647,14 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
     Effect.promise(async () => {
       popup.childCdp.off?.("Page.screencastFrame", onFrame);
       popup.childCdp.removeListener?.("Page.screencastFrame", onFrame);
-      // Disconnecting the popup WS immediately closes the popup target in Chrome.
-      await destroyPopup(popup);
+      if (popup.viewerQueue !== output) return;
+      popup.viewerQueue = null;
+      popup.attached = false;
+      await popup.childCdp.send("Page.stopScreencast").catch(Function.constVoid);
+      if (popup.attached || popup.closed) return;
+      // Short grace period lets StrictMode double-mounts and brief WS reconnects re-attach;
+      // explicit closeExtensionPopup RPC and window.close() still destroy immediately.
+      scheduleUnattachedExpiry(popup, SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS);
     }),
   );
 
