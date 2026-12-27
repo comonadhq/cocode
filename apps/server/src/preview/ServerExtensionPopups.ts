@@ -684,38 +684,81 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
       detail: "Extension popup is no longer open.",
     });
   }
+  const output = yield* Queue.make<ServerExtensionPopupOutput>({
+    capacity: POPUP_OUTPUT_CAPACITY,
+    strategy: "dropping",
+  });
   if (popup.unattachedTimer !== undefined) {
     clearTimeout(popup.unattachedTimer);
     popup.unattachedTimer = undefined;
   }
+  // Claim viewer ownership and register cleanup before awaiting the profile queue so a prior
+  // viewer's finalizer cannot reset `attached` and an interrupted attach still expires the popup.
+  popup.viewerQueue = output;
   popup.attached = true;
-  yield* Effect.promise(() =>
-    runForProfile(popup.profileId, async () => {
-      if (!popup.closed && popup.attached) {
+
+  const quality = clamp(input.quality, 1, 100);
+  let capWidth = clamp(input.maxWidth, SERVER_EXTENSION_POPUP_MIN_WIDTH, 1600);
+  let capHeight = clamp(input.maxHeight, SERVER_EXTENSION_POPUP_MIN_HEIGHT, 1200);
+
+  const onFrame = (ev: Record<string, unknown>) => {
+    if (popup.closed) return;
+    const dataStr = typeof ev["data"] === "string" ? ev["data"] : "";
+    const frameSessionId = num(ev["sessionId"]);
+    const ack = Effect.promise(() =>
+      popup.childCdp
+        .send("Page.screencastFrameAck", { sessionId: frameSessionId })
+        .catch(Function.constVoid),
+    );
+    if (dataStr.length === 0) {
+      void runPromise(ack);
+      return;
+    }
+    const data = Buffer.from(dataStr, "base64");
+    if (!Queue.offerUnsafe(output, { _tag: "frame", data, ack })) {
+      void runPromise(ack);
+    }
+  };
+
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(async () => {
+      popup.childCdp.off?.("Page.screencastFrame", onFrame);
+      popup.childCdp.removeListener?.("Page.screencastFrame", onFrame);
+      if (popup.viewerQueue !== output) return;
+      popup.viewerQueue = null;
+      popup.attached = false;
+      await popup.childCdp.send("Page.stopScreencast").catch(Function.constVoid);
+      if (popup.attached || popup.closed) return;
+      // Short grace period lets StrictMode double-mounts and brief WS reconnects re-attach;
+      // explicit closeExtensionPopup RPC and window.close() still destroy immediately.
+      scheduleUnattachedExpiry(popup, SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS);
+    }),
+  );
+
+  yield* Effect.callback<void>((resume) => {
+    let cancelled = false;
+    void runForProfile(popup.profileId, async () => {
+      if (!cancelled && !popup.closed && popup.viewerQueue === output) {
         onInteraction?.({
           threadId: popup.threadId,
           tabId: popup.tabId,
           profileId: popup.profileId,
         });
       }
-    }),
-  );
-  if (popup.closed) {
+    }).then(
+      () => resume(Effect.void),
+      () => resume(Effect.void),
+    );
+    return Effect.sync(() => {
+      cancelled = true;
+    });
+  });
+  if (popup.closed || popup.viewerQueue !== output) {
     return yield* new BrowserExtensionError({
       reason: "not-found",
       detail: "Extension popup is no longer open.",
     });
   }
-
-  const output = yield* Queue.make<ServerExtensionPopupOutput>({
-    capacity: POPUP_OUTPUT_CAPACITY,
-    strategy: "dropping",
-  });
-  popup.viewerQueue = output;
-
-  const quality = clamp(input.quality, 1, 100);
-  let capWidth = clamp(input.maxWidth, SERVER_EXTENSION_POPUP_MIN_WIDTH, 1600);
-  let capHeight = clamp(input.maxHeight, SERVER_EXTENSION_POPUP_MIN_HEIGHT, 1200);
 
   const syncPopupSize = async () => {
     if (popup.closed) return;
@@ -753,43 +796,9 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
       .catch(Function.constVoid);
   };
 
-  const onFrame = (ev: Record<string, unknown>) => {
-    if (popup.closed) return;
-    const dataStr = typeof ev["data"] === "string" ? ev["data"] : "";
-    const frameSessionId = num(ev["sessionId"]);
-    const ack = Effect.promise(() =>
-      popup.childCdp
-        .send("Page.screencastFrameAck", { sessionId: frameSessionId })
-        .catch(Function.constVoid),
-    );
-    if (dataStr.length === 0) {
-      void runPromise(ack);
-      return;
-    }
-    const data = Buffer.from(dataStr, "base64");
-    if (!Queue.offerUnsafe(output, { _tag: "frame", data, ack })) {
-      void runPromise(ack);
-    }
-  };
-
   popup.childCdp.on("Page.screencastFrame", onFrame);
   Queue.offerUnsafe(output, { _tag: "viewport", width: popup.width, height: popup.height });
   yield* Effect.promise(startScreencast);
-
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(async () => {
-      popup.childCdp.off?.("Page.screencastFrame", onFrame);
-      popup.childCdp.removeListener?.("Page.screencastFrame", onFrame);
-      if (popup.viewerQueue !== output) return;
-      popup.viewerQueue = null;
-      popup.attached = false;
-      await popup.childCdp.send("Page.stopScreencast").catch(Function.constVoid);
-      if (popup.attached || popup.closed) return;
-      // Short grace period lets StrictMode double-mounts and brief WS reconnects re-attach;
-      // explicit closeExtensionPopup RPC and window.close() still destroy immediately.
-      scheduleUnattachedExpiry(popup, SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS);
-    }),
-  );
 
   const handleInput = async (raw: unknown): Promise<void> => {
     if (popup.closed) return;
@@ -804,7 +813,7 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
         const rawBtn = String(message["button"] ?? "none");
         const button =
           rawBtn === "left" || rawBtn === "middle" || rawBtn === "right" ? rawBtn : "none";
-        const dispatch = async () => {
+        await runForProfile(popup.profileId, async () => {
           if (popup.closed) return;
           if (action === "down" || action === "up") {
             onInteraction?.({
@@ -824,26 +833,24 @@ const attachPopupViewer = Effect.fn("ServerExtensionPopups.attachViewer")(functi
               modifiers,
             })
             .catch(Function.constVoid);
-        };
-        if (action === "down" || action === "up") {
-          await runForProfile(popup.profileId, dispatch);
-        } else {
-          await dispatch();
-        }
+        });
         if (action === "up") void syncPopupSize();
         return;
       }
       case "wheel":
-        await popup.childCdp
-          .send("Input.dispatchMouseEvent", {
-            type: "mouseWheel",
-            x: num(message["x"]),
-            y: num(message["y"]),
-            deltaX: num(message["deltaX"]),
-            deltaY: num(message["deltaY"]),
-            modifiers,
-          })
-          .catch(Function.constVoid);
+        await runForProfile(popup.profileId, async () => {
+          if (popup.closed) return;
+          await popup.childCdp
+            .send("Input.dispatchMouseEvent", {
+              type: "mouseWheel",
+              x: num(message["x"]),
+              y: num(message["y"]),
+              deltaX: num(message["deltaX"]),
+              deltaY: num(message["deltaY"]),
+              modifiers,
+            })
+            .catch(Function.constVoid);
+        });
         return;
       case "key": {
         const key = typeof message["key"] === "string" ? message["key"] : "";

@@ -404,7 +404,162 @@ describe("ServerExtensionPopups viewer lifecycle", () => {
         yield* Fiber.join(inputFiber);
         expect(order).toEqual(["action-start", "action-end"]);
         expect(interactions).toHaveLength(4);
+
+        // S14: Mouse drag preserves strict press -> move -> release CDP order under queue contention.
+        fixture.childCalls.length = 0;
+        const holdDrag = Promise.withResolvers<void>();
+        const dragBlocker = popups.runForProfile("default", async () => {
+          await holdDrag.promise;
+        });
+        const downFiber = yield* Effect.forkChild(
+          viewer.input({
+            type: "mouse",
+            action: "down",
+            x: 10,
+            y: 10,
+            button: "left",
+            buttons: 1,
+            clickCount: 1,
+            modifiers: 0,
+          }),
+        );
+        const moveFiber = yield* Effect.forkChild(
+          viewer.input({
+            type: "mouse",
+            action: "move",
+            x: 50,
+            y: 50,
+            button: "none",
+            buttons: 1,
+            clickCount: 0,
+            modifiers: 0,
+          }),
+        );
+        const upFiber = yield* Effect.forkChild(
+          viewer.input({
+            type: "mouse",
+            action: "up",
+            x: 50,
+            y: 50,
+            button: "left",
+            buttons: 0,
+            clickCount: 1,
+            modifiers: 0,
+          }),
+        );
+        yield* Effect.yieldNow;
+        holdDrag.resolve();
+        yield* Effect.promise(() => dragBlocker);
+        yield* Fiber.join(downFiber);
+        yield* Fiber.join(moveFiber);
+        yield* Fiber.join(upFiber);
+        const mouseSequence = fixture.childCalls
+          .filter((call) => call.method === "Input.dispatchMouseEvent")
+          .map((call) => call.params?.["type"]);
+        expect(mouseSequence).toEqual(["mousePressed", "mouseMoved", "mouseReleased"]);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps replacement viewer alive when prior viewer finalizes during profile queue wait and expires popup on interrupted attach",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        }),
+        () =>
+          Effect.gen(function* () {
+            const fixture = makeFakePopupFixture();
+            const popups = new ServerExtensionPopups();
+            const triggered = yield* Effect.promise(() =>
+              popups.triggerAction({
+                threadId: "thread-1",
+                tabId: "tab-1",
+                profileId: "default",
+                extensionId: VALID_EXT_ID,
+                page: fixture.page,
+              }),
+            );
+            expect(triggered.outcome).toBe("popup");
+            if (triggered.outcome !== "popup") return;
+
+            const scope1 = yield* Scope.make();
+            yield* popups
+              .attachViewer({
+                threadId: "thread-1",
+                tabId: "tab-1",
+                popupId: triggered.popup.popupId,
+                maxWidth: 800,
+                maxHeight: 600,
+                quality: 80,
+              })
+              .pipe(Scope.provide(scope1));
+
+            // Hold the profile queue while viewer 2 attaches and viewer 1 finalizes.
+            const holdQueue = Promise.withResolvers<void>();
+            const blocker = popups.runForProfile("default", async () => {
+              await holdQueue.promise;
+            });
+            const scope2 = yield* Scope.make();
+            const viewer2Fiber = yield* Effect.forkChild(
+              popups
+                .attachViewer({
+                  threadId: "thread-1",
+                  tabId: "tab-1",
+                  popupId: triggered.popup.popupId,
+                  maxWidth: 800,
+                  maxHeight: 600,
+                  quality: 80,
+                })
+                .pipe(Scope.provide(scope2)),
+            );
+            yield* Effect.yieldNow;
+            yield* Scope.close(scope1, Exit.void);
+            holdQueue.resolve();
+            yield* Effect.promise(() => blocker);
+            yield* Fiber.join(viewer2Fiber);
+
+            // Replacement viewer must remain alive past the disconnect grace window.
+            yield* Effect.promise(() =>
+              vi.advanceTimersByTimeAsync(SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS + 100),
+            );
+            expect(fixture.closedTargets).toEqual([]);
+
+            // Now interrupt a replacement attach while waiting in the profile queue;
+            // its finalizer must still schedule expiry so the popup does not leak.
+            const holdInterrupt = Promise.withResolvers<void>();
+            const interruptBlocker = popups.runForProfile("default", async () => {
+              await holdInterrupt.promise;
+            });
+            const scope3 = yield* Scope.make();
+            const interruptedFiber = yield* Effect.forkChild(
+              popups
+                .attachViewer({
+                  threadId: "thread-1",
+                  tabId: "tab-1",
+                  popupId: triggered.popup.popupId,
+                  maxWidth: 800,
+                  maxHeight: 600,
+                  quality: 80,
+                })
+                .pipe(Scope.provide(scope3)),
+            );
+            yield* Effect.yieldNow;
+            yield* Scope.close(scope2, Exit.void);
+            yield* Fiber.interrupt(interruptedFiber);
+            yield* Scope.close(scope3, Exit.void);
+            holdInterrupt.resolve();
+            yield* Effect.promise(() => interruptBlocker);
+            yield* Effect.promise(() =>
+              vi.advanceTimersByTimeAsync(SERVER_EXTENSION_POPUP_DISCONNECT_GRACE_MS + 100),
+            );
+            expect(fixture.closedTargets).toEqual(["popup-target-1"]);
+          }),
+        () =>
+          Effect.sync(() => {
+            vi.useRealTimers();
+          }),
+      ),
   );
 
   it.effect(
