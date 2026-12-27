@@ -17,7 +17,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Option from "effect/Option";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -47,6 +47,7 @@ import {
   MOBILE_TOOLBAR_MAX_PINNED_ACTIONS,
   MOBILE_TOOLBAR_PINNED_MIN_WIDTH,
   selectPinnedMobileExtensions,
+  settleExtensionTriggerForTab,
   useBrowserPinnedExtensionIds,
 } from "./useBrowserPinnedExtensionIds";
 import {
@@ -140,6 +141,20 @@ function BrowserPreviewScreen({
   const triggerExtensionAction = useAtomCommand(previewEnvironment.triggerExtensionAction, {
     reportFailure: false,
   });
+  const closeExtensionPopup = useAtomCommand(previewEnvironment.closeExtensionPopup, {
+    reportFailure: false,
+  });
+  const mountedRef = useRef(true);
+  const tabGenerationRef = useRef(0);
+  const activeTabIdRef = useRef<string | null>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- tracks mount state so late pinned triggers close orphaned popups
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      tabGenerationRef.current += 1;
+    };
+  }, []);
   const { pinnedIds } = useBrowserPinnedExtensionIds();
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
   const refreshCount = useThreadPreviewRefreshCount({ environmentId, threadId });
@@ -152,11 +167,16 @@ function BrowserPreviewScreen({
     onRefresh: () => refreshThreadPreviewTabs(environmentId, threadId),
     onClose,
     onTabChanged: () => {
+      tabGenerationRef.current += 1;
       setPictureInPicture(NO_PICTURE_IN_PICTURE);
       setExtensionsOpen(false);
       setInitialExtensionPopup(null);
     },
   });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- mirrors latest active tab id for async pinned extension trigger staleness checks
+  useEffect(() => {
+    activeTabIdRef.current = tabId;
+  }, [tabId]);
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
@@ -195,24 +215,39 @@ function BrowserPreviewScreen({
       );
       return;
     }
+    const originTabId = tab.tabId;
+    const originGeneration = tabGenerationRef.current;
     const result = await triggerExtensionAction({
       environmentId,
-      input: { threadId, tabId: tab.tabId, extensionId: extension.extensionId },
+      input: { threadId, tabId: originTabId, extensionId: extension.extensionId },
     });
-    if (result._tag === "Failure") {
+    const settled = settleExtensionTriggerForTab({
+      originTabId,
+      currentTabId: activeTabIdRef.current,
+      originGeneration,
+      currentGeneration: tabGenerationRef.current,
+      mounted: mountedRef.current,
+      result,
+      onCloseStalePopup: (staleTabId, popupId) => {
+        void closeExtensionPopup({
+          environmentId,
+          input: { threadId, tabId: staleTabId, popupId },
+        });
+      },
+    });
+    if (settled.kind === "stale" || settled.kind === "clicked") return;
+    if (settled.kind === "failed") {
       Dialog.alert(extension.name, resolveMessage(msg("The extension operation failed.")));
       return;
     }
-    if (result.value.outcome === "popup") {
-      setInitialExtensionPopup({
-        popupId: result.value.popup.popupId,
-        extensionId: extension.extensionId,
-        extensionName: extension.name,
-        width: result.value.popup.width,
-        height: result.value.popup.height,
-      });
-      setExtensionsOpen(true);
-    }
+    setInitialExtensionPopup({
+      popupId: settled.popup.popupId,
+      extensionId: extension.extensionId,
+      extensionName: extension.name,
+      width: settled.popup.width,
+      height: settled.popup.height,
+    });
+    setExtensionsOpen(true);
   };
   const showPictureInPicture =
     // Android WebView cannot play video in picture in picture.

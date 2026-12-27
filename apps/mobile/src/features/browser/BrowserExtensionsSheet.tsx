@@ -22,7 +22,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Clipboard from "expo-clipboard";
 import { mSource, msg, T, useGT, useMessages, type M } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
@@ -252,6 +252,14 @@ export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
   const [activePopup, setActivePopup] = useState<ActiveMobilePopup | null>(
     () => initialPopup ?? null,
   );
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- tracks mount state so late trigger responses close orphaned popups
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const extensions = query.data?.extensions ?? [];
   const suspended = !isIncognito && query.data?.suspended === true;
@@ -307,16 +315,26 @@ export function BrowserExtensionsSheet(props: BrowserExtensionsSheetProps) {
       );
       return;
     }
+    const originTabId = tab.tabId;
     setErrorMessage(null);
     setBusyKey(`trigger:${extension.extensionId}`);
     const outcome = await runCommand(
       () =>
         triggerAction({
           environmentId,
-          input: { threadId, tabId: tab.tabId, extensionId: extension.extensionId },
+          input: { threadId, tabId: originTabId, extensionId: extension.extensionId },
         }),
       m,
     );
+    if (!mountedRef.current) {
+      if (outcome.ok && outcome.value.outcome === "popup") {
+        void closePopup({
+          environmentId,
+          input: { threadId, tabId: originTabId, popupId: outcome.value.popup.popupId },
+        });
+      }
+      return;
+    }
     setBusyKey(null);
     if (!outcome.ok) {
       setErrorMessage(outcome.message);

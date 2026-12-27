@@ -1,5 +1,6 @@
 import type {
   BrowserExtensionId,
+  BrowserExtensionTriggerActionResult,
   InstalledBrowserExtension,
 } from "@cocode/contracts/browserExtension";
 import { useAtomValue } from "@effect/atom-react";
@@ -11,6 +12,41 @@ import { useAtomCommand } from "../../state/use-atom-command";
 /** Minimum window width (dp/pt) where pinned extension buttons fit beside the browser URL bar. */
 export const MOBILE_TOOLBAR_PINNED_MIN_WIDTH = 600;
 export const MOBILE_TOOLBAR_MAX_PINNED_ACTIONS = 4;
+
+export function settleExtensionTriggerForTab(input: {
+  readonly originTabId: string;
+  readonly currentTabId: string | null;
+  readonly originGeneration: number;
+  readonly currentGeneration: number;
+  readonly mounted: boolean;
+  readonly result:
+    | { readonly _tag: "Success"; readonly value: BrowserExtensionTriggerActionResult }
+    | { readonly _tag: "Failure" };
+  readonly onCloseStalePopup: (tabId: string, popupId: string) => void;
+}):
+  | { readonly kind: "stale" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "clicked" }
+  | {
+      readonly kind: "popup";
+      readonly popup: Extract<BrowserExtensionTriggerActionResult, { outcome: "popup" }>["popup"];
+    } {
+  const isStale =
+    !input.mounted ||
+    input.currentGeneration !== input.originGeneration ||
+    input.currentTabId !== input.originTabId;
+  if (isStale) {
+    if (input.result._tag === "Success" && input.result.value.outcome === "popup") {
+      input.onCloseStalePopup(input.originTabId, input.result.value.popup.popupId);
+    }
+    return { kind: "stale" };
+  }
+  if (input.result._tag === "Failure") return { kind: "failed" };
+  if (input.result.value.outcome === "popup") {
+    return { kind: "popup", popup: input.result.value.popup };
+  }
+  return { kind: "clicked" };
+}
 
 export function togglePinnedExtensionId(
   current: ReadonlyArray<string>,

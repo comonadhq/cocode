@@ -10,6 +10,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { useBrowserPreviewTabReconciliation } from "./useBrowserPreviewTabReconciliation";
 import {
   selectPinnedMobileExtensions,
+  settleExtensionTriggerForTab,
   togglePinnedExtensionId,
 } from "./useBrowserPinnedExtensionIds";
 
@@ -276,4 +277,45 @@ it("pins and filters enabled mobile browser extensions while respecting Hard Sto
   ).toEqual([]);
 
   expect(togglePinnedExtensionId(pinned, extA.extensionId)).not.toContain(extA.extensionId);
+
+  // S11: Late popup result after switching tabs or unmounting is discarded and closed on origin tab.
+  const closedStale: Array<{ tabId: string; popupId: string }> = [];
+  const staleSwitch = settleExtensionTriggerForTab({
+    originTabId: "tab-a",
+    currentTabId: "tab-b",
+    originGeneration: 1,
+    currentGeneration: 2,
+    mounted: true,
+    result: {
+      _tag: "Success",
+      value: {
+        outcome: "popup",
+        popup: { popupId: "popup-stale-1", extensionId: extA.extensionId, width: 320, height: 400 },
+      },
+    },
+    onCloseStalePopup: (tabId, popupId) => closedStale.push({ tabId, popupId }),
+  });
+  expect(staleSwitch).toEqual({ kind: "stale" });
+  expect(closedStale).toEqual([{ tabId: "tab-a", popupId: "popup-stale-1" }]);
+
+  const freshOutcome = settleExtensionTriggerForTab({
+    originTabId: "tab-a",
+    currentTabId: "tab-a",
+    originGeneration: 2,
+    currentGeneration: 2,
+    mounted: true,
+    result: {
+      _tag: "Success",
+      value: {
+        outcome: "popup",
+        popup: { popupId: "popup-live", extensionId: extA.extensionId, width: 320, height: 400 },
+      },
+    },
+    onCloseStalePopup: (tabId, popupId) => closedStale.push({ tabId, popupId }),
+  });
+  expect(freshOutcome).toEqual({
+    kind: "popup",
+    popup: { popupId: "popup-live", extensionId: extA.extensionId, width: 320, height: 400 },
+  });
+  expect(closedStale).toHaveLength(1);
 });
