@@ -4340,6 +4340,41 @@ it.effect(
         const queuedErr = yield* Fiber.join(queuedAgentOptionsFiber);
         expect(queuedErr.reason).toBe("agent-controlled");
 
+        // S12: Releasing human control during the extension-store read itself is also rejected
+        // by the post-read live tab & control recheck.
+        yield* agentViewer.input({ type: "takeControl" });
+        const fsService = yield* FileSystem.FileSystem;
+        const origReadFileString = fsService.readFileString.bind(fsService);
+        let registryReads = 0;
+        const readSpy = vi
+          .spyOn(fsService, "readFileString")
+          .mockImplementation((filePath: string, encoding?: string) => {
+            if (filePath.endsWith("registry.json")) {
+              registryReads += 1;
+              if (registryReads === 2) {
+                return Effect.gen(function* () {
+                  const content = yield* origReadFileString(filePath, encoding);
+                  yield* agentViewer.input({ type: "releaseControl" });
+                  return content;
+                });
+              }
+            }
+            return origReadFileString(filePath, encoding);
+          });
+        try {
+          const midReadErr = yield* browser
+            .openExtensionOptions({
+              threadId: threadB,
+              tabId: agentTab.tabId,
+              extensionId: installedFail.extensionId,
+            })
+            .pipe(Effect.flip);
+          expect(midReadErr.reason).toBe("agent-controlled");
+          expect(registryReads).toBe(2);
+        } finally {
+          readSpy.mockRestore();
+        }
+
         const tabOneContext = contexts[0]!;
         const concurrentExtPage = makeContext(undefined, `${extOrigin}/welcome.html`).page;
         concurrentExtPage.context = () => tabOneContext as never;

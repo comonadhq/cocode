@@ -5092,7 +5092,24 @@ const make = Effect.gen(function* () {
           detail: "Extension is not enabled in this browser profile.",
         });
       }
-      return { tab, profileId, extension };
+      // Recheck live tab identity and control after the async extension-store read.
+      const currentTab = tabs.get(tabKey(input.threadId, input.tabId));
+      if (currentTab !== tab || currentTab.closing || currentTab.desktop !== null) {
+        return yield* new BrowserExtensionError({
+          reason: "not-found",
+          detail: "Preview tab is not open.",
+        });
+      }
+      if (
+        currentTab.agentOperating ||
+        (currentTab.control.agentId !== null && currentTab.control.controller === null)
+      ) {
+        return yield* new BrowserExtensionError({
+          reason: "agent-controlled",
+          detail: "Extension actions cannot run while an agent controls this tab.",
+        });
+      }
+      return { tab: currentTab, profileId, extension };
     },
   );
 
@@ -5139,11 +5156,17 @@ const make = Effect.gen(function* () {
   const openExtensionOptions = Effect.fn("ServerBrowser.openExtensionOptions")(function* (
     input: BrowserExtensionOpenOptionsInput,
   ): Effect.fn.Return<void, BrowserExtensionError> {
-    const { profileId, extension } = yield* assertExtensionTabActionable(input);
+    const { tab, profileId, extension } = yield* assertExtensionTabActionable(input);
     yield* Effect.tryPromise({
       try: () =>
         extensionPopups.runForProfile(profileId, async () => {
           const fresh = await runPromise(assertExtensionTabActionable(input));
+          if (fresh.tab !== tab) {
+            throw new BrowserExtensionError({
+              reason: "not-found",
+              detail: "Browser tab is no longer available.",
+            });
+          }
           if (fresh.extension.optionsPagePath === undefined) {
             throw new BrowserExtensionError({
               reason: "not-found",
