@@ -59,15 +59,24 @@ interface FindInput {
   readonly key: ThreadAttachmentKey;
 }
 
+type BatchInput = Omit<FindInput, "key"> & { readonly keys: readonly ThreadAttachmentKey[] };
+interface FoundAttachment {
+  readonly entry: ThreadAttachmentEntry;
+  readonly workspaceRoot: string | null;
+}
+
 export class ThreadAttachments extends Context.Service<
   ThreadAttachments,
   {
-    readonly findThreadAttachment: (
-      input: FindInput,
+    readonly findThreadAttachments: (
+      input: BatchInput,
     ) => Effect.Effect<
-      { readonly entry: ThreadAttachmentEntry; readonly workspaceRoot: string | null } | null,
+      ReadonlyMap<ThreadAttachmentKey, FoundAttachment>,
       ThreadAttachmentsReadError
     >;
+    readonly findThreadAttachment: (
+      input: FindInput,
+    ) => Effect.Effect<FoundAttachment | null, ThreadAttachmentsReadError>;
     readonly listThreadAttachments: (
       input: ThreadAttachmentsListInput,
     ) => Effect.Effect<ThreadAttachmentsListResult, ThreadAttachmentsReadError>;
@@ -131,6 +140,13 @@ const Cursor = Schema.StringFromBase64Url.pipe(
 );
 const decodeCursor = Schema.decodeUnknownEffect(Cursor);
 const encodeCursor = Schema.encodeEffect(Cursor);
+export const cursorAfter = (threadId: ThreadId, entry: ThreadAttachmentEntry) =>
+  encodeCursor({
+    threadId,
+    time: DateTime.formatIso(entry.createdAt),
+    recordId: entry.record._tag === "message" ? entry.record.messageId : entry.record.itemId,
+    key: entry.key,
+  });
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeMessage = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
@@ -574,15 +590,47 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const findThreadAttachment: ThreadAttachments["Service"]["findThreadAttachment"] = Effect.fn(
-    "ThreadAttachments.findThreadAttachment",
-  )(function* (input: FindInput) {
-    const { shown, listed } = yield* readVisible(input, null, true);
-    const row = listed.find(({ attachment }) => attachment?.key === input.key);
-    if (!row?.attachment) return null;
-    const entry = toEntry({ ...row, attachment: row.attachment });
-    return { entry, workspaceRoot: shown.get(entry.threadId)?.thread.workspaceRoot ?? null };
+  const findThreadAttachments = Effect.fn("ThreadAttachments.findThreadAttachments")(function* (
+    input: BatchInput,
+  ) {
+    const { shown, listed } = yield* readVisible(input, null, false);
+    const remaining = new Set(input.keys);
+    const found = new Map<ThreadAttachmentKey, FoundAttachment>();
+    const collect = (row: ListedAttachment) => {
+      const { attachment } = row;
+      if (!attachment || !remaining.delete(attachment.key)) return;
+      const entry = toEntry({ ...row, attachment });
+      found.set(entry.key, {
+        entry,
+        workspaceRoot: shown.get(entry.threadId)?.thread.workspaceRoot ?? null,
+      });
+    };
+    listed.forEach(collect);
+    if (remaining.size === 0) return found;
+    const itemIds = new Set<string>();
+    let stored = false;
+    for (const key of remaining) {
+      if (key.startsWith("attachment:")) stored = true;
+      else if (key.startsWith("tool-image:"))
+        itemIds.add(key.slice(key.indexOf(":", "tool-image:".length) + 1));
+      else if (key.startsWith("saved-screenshot:"))
+        itemIds.add(key.slice("saved-screenshot:".length));
+    }
+    const candidates = listed.filter(
+      (row) =>
+        row.attachment === null && (itemIds.has(row.recordId) || (stored && row.kind !== "image")),
+    );
+    oncePerKey(yield* resolveItems(candidates)).forEach(collect);
+    return found;
   }, readOnly);
+
+  const findThreadAttachment = Effect.fn("ThreadAttachments.findThreadAttachment")(function* ({
+    threadId,
+    scope,
+    key,
+  }: FindInput) {
+    return (yield* findThreadAttachments({ threadId, scope, keys: [key] })).get(key) ?? null;
+  });
 
   const listThreadAttachments: ThreadAttachments["Service"]["listThreadAttachments"] = Effect.fn(
     "ThreadAttachments.listThreadAttachments",
@@ -604,19 +652,13 @@ const make = Effect.gen(function* () {
     const page = left.slice(0, input.limit ?? THREAD_ATTACHMENTS_PAGE_SIZE);
 
     const entries = (yield* resolveItems(page)).map(toEntry);
-    const last = page.at(-1);
-    const lastKey = entries.at(-1)?.key;
+    const last = entries.at(-1);
     return {
       entries,
       nextCursor:
-        last === undefined || lastKey === undefined || left.length === page.length
+        last === undefined || left.length === page.length
           ? null
-          : yield* encodeCursor({
-              threadId: input.threadId,
-              time: last.time,
-              recordId: last.recordId,
-              key: lastKey,
-            }),
+          : yield* cursorAfter(input.threadId, last),
       total: matching.length,
       threads: threadsToName(asked, shown, listed),
       remoteTasks:
@@ -626,7 +668,11 @@ const make = Effect.gen(function* () {
     };
   }, readOnly);
 
-  return ThreadAttachments.of({ listThreadAttachments, findThreadAttachment });
+  return ThreadAttachments.of({
+    listThreadAttachments,
+    findThreadAttachment,
+    findThreadAttachments,
+  });
 });
 
 export const layer = Layer.effect(ThreadAttachments, make);

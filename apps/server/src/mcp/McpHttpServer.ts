@@ -1177,6 +1177,8 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
   });
 });
 
+const isAttachmentReadResult = Schema.is(AttachmentReadTool.successSchema);
+
 const registerAttachmentRead = Effect.fn("McpHttpServer.registerAttachmentRead")(function* () {
   const built = yield* decodeAsAdvertised(AttachmentReadToolkit);
   const services =
@@ -1209,7 +1211,13 @@ const registerAttachmentRead = Effect.fn("McpHttpServer.registerAttachmentRead")
         ? JSON.stringify({ code: error.code, message: error.message })
         : (parameterValidationMessage(error) ?? "Attachment read failed."),
     (result) => {
-      const { image, ...metadata } = result as typeof AttachmentReadTool.successSchema.Encoded;
+      if (!isAttachmentReadResult(result)) {
+        return new McpSchema.CallToolResult({
+          isError: true,
+          content: [{ type: "text", text: "Invalid attachment read result." }],
+        });
+      }
+      const { image, ...metadata } = result;
       return new McpSchema.CallToolResult({
         isError: false,
         structuredContent: metadata,

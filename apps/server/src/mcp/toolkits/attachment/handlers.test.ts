@@ -427,6 +427,24 @@ it.effect("filters by kind and thread and reads page by page", () =>
   }).pipe(Effect.provide(layerServer)),
 );
 
+it.effect("paginates long attachment IDs within the serialized byte budget", () =>
+  Effect.gen(function* () {
+    const ids = Array.from({ length: 20 }, (_, i) => String(i).padStart(1500, "a"));
+    yield* seed([thread(main), ...ids.map((id, i) => tool(main, id, i))]);
+    const keys: string[] = [];
+    let page = yield* list({});
+    for (;;) {
+      expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(30_000);
+      expect(page.attachments.length).toBeGreaterThan(0);
+      keys.push(...page.attachments.map(({ key }) => key));
+      expect(keys.length).toBeLessThanOrEqual(ids.length);
+      if (!page.nextCursor) break;
+      page = yield* list({ cursor: page.nextCursor });
+    }
+    expect(keys).toEqual(ids.reverse().map((id) => "tool-image:0:" + id));
+  }).pipe(Effect.provide(layerServer)),
+);
+
 it.effect("the longest page stays under the size that Claude Code shows to its agent", () =>
   Effect.gen(function* () {
     const { attachmentsDir } = yield* ServerConfig.ServerConfig;
@@ -709,6 +727,43 @@ it.effect(
     }).pipe(Effect.provide(layerServer)),
 );
 
+it.effect("reads across and beyond the 2 MiB boundary in UTF-16 offsets", () =>
+  Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+    const offset = 2 * 1024 * 1024 - 1;
+    yield* fs.writeFileString(
+      path.join(attachmentsDir, orders + ".csv"),
+      "a".repeat(offset) + "😀end",
+    );
+    yield* seed(attachmentsOfEachSource);
+    const key = "attachment:" + orders;
+    const totalChars = offset + 5;
+    expect((yield* read(key, { offset, maxChars: 1 })).structuredContent).toMatchObject({
+      text: "😀",
+      offset,
+      nextOffset: offset + 2,
+      hasMore: true,
+      totalChars,
+    });
+    expect((yield* read(key, { offset: offset + 2 })).structuredContent).toMatchObject({
+      text: "end",
+      nextOffset: null,
+      hasMore: false,
+      totalChars,
+    });
+    expect((yield* read(key, { offset: totalChars + 1 })).structuredContent).toMatchObject({
+      text: "",
+      offset: totalChars,
+      nextOffset: null,
+      hasMore: false,
+      totalChars,
+    });
+  }).pipe(Effect.provide(layerServer)),
+);
+
 it.effect("refuses videos and binary files", () =>
   Effect.gen(function* () {
     const { attachmentsDir } = yield* ServerConfig.ServerConfig;
@@ -735,6 +790,14 @@ it.effect("refuses videos and binary files", () =>
     expect(yield* failureOf(yield* read("attachment:" + orders))).toMatchObject({
       code: "invalid_request",
       message: expect.stringContaining("binary file"),
+    });
+    yield* fs.writeFile(
+      path.join(attachmentsDir, orders + ".csv"),
+      Uint8Array.from([0xff, 0xfe, 0xfd]),
+    );
+    expect(yield* failureOf(yield* read("attachment:" + orders))).toMatchObject({
+      code: "invalid_request",
+      message: "This binary file cannot be read as text.",
     });
   }).pipe(Effect.provide(layerServer)),
 );

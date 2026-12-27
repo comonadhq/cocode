@@ -863,11 +863,29 @@ it.effect("only the rows of the asked page are read beside the attachment index"
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* apply(oneOfEach);
+    const service = yield* ThreadAttachments.ThreadAttachments;
+    const input = { threadId, scope: "thread" } as const;
     yield* sql`
       UPDATE orchestration_v2_projection_turn_items
       SET payload_json = json_remove(payload_json, '$.id')
-      WHERE turn_item_id IN ('three', 'render', 'record')
+      WHERE turn_item_id = 'three'
     `;
+    assert.equal(
+      (yield* service.findThreadAttachment({ ...input, key: "attachment:page" }))?.entry.key,
+      "attachment:page",
+    );
+    yield* sql`
+      UPDATE orchestration_v2_projection_turn_items
+      SET payload_json = json_remove(payload_json, '$.id')
+      WHERE turn_item_id IN ('render', 'record')
+    `;
+    assert.equal(
+      (yield* service.findThreadAttachment({ ...input, key: "attachment:a" }))?.entry.key,
+      "attachment:a",
+    );
+    const keys = ["attachment:a", "tool-image:0:running"] as const;
+    const found = yield* service.findThreadAttachments({ ...input, keys });
+    assert.deepEqual([...found.keys()].sort(), [...keys]);
     const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
     const page = yield* list({ scope: "tree", limit: 3 }).pipe(
       Effect.provideService(Statement.CurrentTransformer, (statement) => {

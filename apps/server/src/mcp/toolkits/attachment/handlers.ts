@@ -110,6 +110,10 @@ export function resolveAttachmentReferences(
   });
 }
 
+const encodeList = Schema.encodeEffect(
+  Schema.fromJsonString(AttachmentToolkit.tools.cocode_thread_attachments.successSchema),
+);
+const LIST_PAYLOAD_MAX_BYTES = 30_000;
 const LISTED_REMOTE_THREADS = 10;
 const LISTED_NAME_MAX_CHARS = 24;
 
@@ -422,12 +426,13 @@ const removeAttachments = Effect.fn("mcp.removeAttachments")(function* (
   let keys: StoredThreadAttachmentKey[] = [];
   for (const key of new Set(input.keys)) {
     if (!isStoredKey(key)) refused.push({ key, reason: "user-disk-file" });
-    else if (
-      yield* attachments
-        .findThreadAttachment({ threadId, scope: "thread", key })
-        .pipe(Effect.mapError(unavailable))
-    )
-      keys.push(key);
+    else keys.push(key);
+  }
+  if (keys.length) {
+    const found = yield* attachments
+      .findThreadAttachments({ threadId, scope: "thread", keys })
+      .pipe(Effect.mapError(unavailable));
+    keys = keys.filter((key) => found.has(key));
   }
   while (keys.length) {
     const [first, ...rest] = keys;
@@ -537,10 +542,8 @@ export const layer = McpToolAccess.toLayer(
                   }),
               ),
             );
-          const { entries, remoteTasks, total, nextCursor } = page;
-          return {
-            attachments: entries.map((entry) => listedAttachment(entry, attachmentsDir)),
-            threads: listedThreads(scope, page),
+          const { entries, remoteTasks, total } = page;
+          const common = {
             ...(cursor === undefined && remoteTasks.length > 0
               ? {
                   remote: {
@@ -553,8 +556,36 @@ export const layer = McpToolAccess.toLayer(
                 }
               : {}),
             total,
-            nextCursor,
           };
+          const attachments = entries.map((entry) => listedAttachment(entry, attachmentsDir));
+          const buildPage = (
+            kept: readonly ThreadAttachmentEntry[],
+            nextCursor: string | null,
+          ) => ({
+            ...common,
+            attachments: attachments.slice(0, kept.length),
+            threads: listedThreads(scope, { ...page, entries: kept }),
+            nextCursor,
+          });
+          const fits = (payload: ReturnType<typeof buildPage>) =>
+            encodeList(payload).pipe(
+              Effect.map((json) => Buffer.byteLength(json) < LIST_PAYLOAD_MAX_BYTES),
+              Effect.mapError(unavailable),
+            );
+          const full = buildPage(entries, page.nextCursor);
+          if (yield* fits(full)) return full;
+          let accepted: typeof full | undefined;
+          for (const [index, entry] of entries.slice(0, -1).entries()) {
+            const nextCursor = yield* ThreadAttachments.cursorAfter(
+              projection.thread.id,
+              entry,
+            ).pipe(Effect.mapError(unavailable));
+            const candidate = buildPage(entries.slice(0, index + 1), nextCursor);
+            if (!(yield* fits(candidate))) break;
+            accepted = candidate;
+          }
+          if (!accepted) return yield* invalid("Attachment metadata exceeds the list size limit.");
+          return accepted;
         }),
       ),
       cocode_thread_attach: McpToolAccess.actsAsCaller((input) =>
@@ -757,6 +788,8 @@ const inlineImage = Effect.fn("mcp.inlineImage")(function* (
 
 const documentContents = Effect.fn("mcp.documentContents")(function* (
   entry: ThreadAttachmentEntry,
+  requested: number,
+  maxChars: number,
 ) {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -767,25 +800,56 @@ const documentContents = Effect.fn("mcp.documentContents")(function* (
   if (!filePath) return yield* missing;
   const internal = yield* makeIsServerInternalPath;
   if (yield* internal(filePath)) return yield* internalFile();
-  if (hasVersionedText(attachmentFileExtension(filePath))) {
+  const start = Math.max(0, requested - 1);
+  let contents = "";
+  let totalChars = 0;
+  const capture = (chunk: string) => {
+    const end = requested + maxChars + 1;
+    if (totalChars < end && totalChars + chunk.length > start)
+      contents += chunk.slice(Math.max(0, start - totalChars), end - totalChars);
+    totalChars += chunk.length;
+  };
+  const extracted = hasVersionedText(attachmentFileExtension(filePath));
+  if (extracted) {
     const sidecar = yield* (yield* DocumentText.DocumentText).ensure(filePath);
     if (!sidecar) return yield* invalid("Could not extract text from this document.");
     if (yield* internal(sidecar)) return yield* internalFile();
-    return {
-      contents: yield* fs.readFileString(sidecar).pipe(Effect.mapError(unavailable)),
-      textSource: "extracted" as const,
-    };
+    capture(yield* fs.readFileString(sidecar).pipe(Effect.mapError(unavailable)));
+  } else {
+    const binary = invalid("This binary file cannot be read as text.");
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const file = yield* fs
+      .open(filePath)
+      .pipe(
+        Effect.mapError((error) => (error.reason._tag === "NotFound" ? missing : unavailable())),
+      );
+    for (;;) {
+      const chunk = yield* file.readAlloc(64 * 1024).pipe(Effect.mapError(unavailable));
+      const bytes = Option.getOrUndefined(chunk);
+      if (bytes?.includes(0)) return yield* binary;
+      capture(
+        yield* Effect.try({
+          try: () => (bytes ? decoder.decode(bytes, { stream: true }) : decoder.decode()),
+          catch: () => binary,
+        }),
+      );
+      if (!bytes) break;
+    }
   }
-  const bytes = yield* Effect.scoped(
-    fs.open(filePath).pipe(
-      Effect.flatMap((file) => file.readAlloc(2 * 1024 * 1024)),
-      Effect.map(Option.getOrUndefined),
-      Effect.mapError((error) => (error.reason._tag === "NotFound" ? missing : unavailable())),
-    ),
-  );
-  if (bytes?.includes(0)) return yield* invalid("This binary file cannot be read as text.");
-  return { contents: new TextDecoder().decode(bytes), textSource: "utf8" as const };
-});
+  let offset = Math.min(requested, totalChars);
+  if (splitsSurrogatePair(contents, offset - start)) offset--;
+  let end = Math.min(offset + maxChars, totalChars);
+  if (splitsSurrogatePair(contents, end - start)) end += end === offset + 1 ? 1 : -1;
+  const hasMore = end < totalChars;
+  return {
+    text: contents.slice(offset - start, end - start),
+    textSource: extracted ? ("extracted" as const) : ("utf8" as const),
+    offset,
+    hasMore,
+    nextOffset: hasMore ? end : null,
+    totalChars,
+  };
+}, Effect.scoped);
 
 export const layerRead = McpToolAccess.toLayer(AttachmentReadToolkit, {
   cocode_thread_attachment_read: McpToolAccess.readsHistory((input) =>
@@ -806,20 +870,9 @@ export const layerRead = McpToolAccess.toLayer(AttachmentReadToolkit, {
           "Video attachments cannot be read inline. Export the attachment or inspect it in the Attachments UI.",
         );
       if (kind === "image") return { ...metadata, ...(yield* inlineImage(entry, workspaceRoot)) };
-      const { contents, textSource } = yield* documentContents(entry);
-      let offset = Math.min(input.offset ?? 0, contents.length);
-      if (splitsSurrogatePair(contents, offset)) offset--;
-      let end = Math.min(offset + (input.maxChars ?? 16000), contents.length);
-      if (splitsSurrogatePair(contents, end)) end += end === offset + 1 ? 1 : -1;
-      const hasMore = end < contents.length;
       return {
         ...metadata,
-        text: contents.slice(offset, end),
-        textSource,
-        offset,
-        hasMore,
-        nextOffset: hasMore ? end : null,
-        totalChars: contents.length,
+        ...(yield* documentContents(entry, input.offset ?? 0, input.maxChars ?? 16000)),
       };
     }),
   ),
