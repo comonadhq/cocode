@@ -1,4 +1,9 @@
-import { collapsedActivityParent, matchesJumpSource } from "./threadFeedJump";
+import {
+  jumpDisplay,
+  settledJumpIndex,
+  collapsedActivityParent,
+  matchesJumpSource,
+} from "./threadFeedJump";
 import { describe, expect, it } from "vite-plus/test";
 import {
   CommandId,
@@ -12,7 +17,11 @@ import {
 } from "@cocode/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@cocode/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
-import { buildThreadFeed } from "@cocode/client-runtime/work-log/thread-feed";
+import {
+  createThreadFeedCache,
+  deriveThreadFeedPresentation,
+  buildThreadFeed,
+} from "@cocode/client-runtime/work-log/thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
   appendAcceptedThreadMessages,
@@ -266,6 +275,22 @@ describe("question round gate", () => {
   it("locates a tool attachment in its folded run and work group", () => {
     const fold = { ...foldOf(firstRun), historyEndOrdinal: 1 };
     const toggle = { ...toggleOf(firstRun, false), historyEndOrdinal: 1 };
+    const hidden = itemFeed({ ...itemBase("call"), type: "command_execution", input: "vp check" });
+    const display = jumpDisplay(MessageId.make("call"));
+    const rows = deriveThreadFeedPresentation(
+      hidden,
+      null,
+      new Set([firstRun]),
+      new Set(),
+      null,
+      false,
+      createThreadFeedCache(),
+      { toolCallVisibility: "hideAll", ...display },
+    );
+    expect.soft(rows.some((row) => matchesJumpSource(row, "call"))).toBe(true);
+    expect.soft(settledJumpIndex(-1, true)).toBeNull();
+    expect(settledJumpIndex(-1, false)).toBe(-1);
+    expect(settledJumpIndex(0, false)).toBe(0);
     expect(matchesJumpSource(published, "publish")).toBe(true);
     expect(collapsedActivityParent(liveCall, [fold], "call")).toBe(fold);
     expect(collapsedActivityParent(liveCall, [toggle], "call")).toBe(toggle);

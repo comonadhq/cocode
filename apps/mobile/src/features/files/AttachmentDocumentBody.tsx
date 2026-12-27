@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
+import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import type { useAttachmentDocument } from "../../lib/attachmentDocument";
@@ -39,7 +40,8 @@ export function AttachmentDocumentBody(props: {
   readonly environmentId: EnvironmentId | null;
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly htmlRender: boolean;
-  readonly nativeViewer: "pending" | "open" | "unavailable" | null;
+  readonly isVideo?: boolean;
+  readonly nativeViewer: "pending" | "open" | "closed" | "unavailable" | null;
   readonly nativeError: string | null;
   readonly onOpenNative: () => void;
 }) {
@@ -54,6 +56,24 @@ export function AttachmentDocumentBody(props: {
           detail={document.error}
           actionLabel={gt`Try again`}
           onAction={document.retry}
+        />
+      </View>
+    );
+  }
+  if (props.nativeViewer === "closed") {
+    return (
+      <View className="flex-1 justify-center bg-sheet px-6">
+        <EmptyState
+          title={props.name}
+          detail={props.isVideo ? gt`Video` : document.kind === "pdf" ? gt`PDF` : gt`Document`}
+          action={
+            <Button
+              tone="primary"
+              icon={props.isVideo ? "play.fill" : "doc"}
+              label={props.isVideo ? gt`Play video` : gt`Open in file viewer`}
+              onPress={props.onOpenNative}
+            />
+          }
         />
       </View>
     );

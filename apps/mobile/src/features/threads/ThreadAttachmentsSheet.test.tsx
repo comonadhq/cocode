@@ -270,6 +270,7 @@ async function openSheet(
   place: "sheet" | "inspector" | "inspector column",
   entries: ReadonlyArray<ThreadAttachmentEntry>,
   cached: { readonly timestamp?: number; readonly waiting?: boolean } = {},
+  initialMode?: "pick",
 ) {
   const navigation = createNavigationContainerRef();
   const calls: unknown[][] = [];
@@ -303,7 +304,7 @@ async function openSheet(
       const sheet = (
         <ThreadAttachmentsSheet
           presentation={place === "sheet" ? "sheet" : "inspector"}
-          route={{ params: { environmentId, threadId } }}
+          route={{ params: { environmentId, threadId, ...(initialMode ? { initialMode } : {}) } }}
         />
       );
       return () => (
@@ -335,6 +336,10 @@ async function openSheet(
     registry,
     pages,
     chooseFilter,
+    cancel: () =>
+      act(async () => {
+        header.mock.lastCall?.[0].onCancel?.();
+      }),
     [Symbol.asyncDispose]: () => open.disposeAsync(),
   };
 }
@@ -547,7 +552,7 @@ it("opens the pictures of the list with only the actions that the session allows
   expect([names, index, actions]).toEqual([
     ["/sign-in", "/orders"],
     1,
-    { openThread: "Open thread" },
+    { openThread: "Show in chat" },
   ]);
 
   await pane.act(0, "open-thread");
@@ -796,4 +801,72 @@ it("leaves the next screen alone when a send ends after the sheet closed", async
   await act(async () => sending.resolve({ added: [entry], didNotFit: [], failed: [] }));
 
   expect(calls).toEqual([]);
+});
+
+it("returns to the composer on the first picker cancellation", async () => {
+  await using sheet = await openSheet("sheet", [file("notes.txt")], {}, "pick");
+  await sheet.cancel();
+  expect(sheet.calls.at(-1)).toEqual(["goBack"]);
+});
+
+it("adds the entire selection across filter changes", async () => {
+  const image = screenshot("plot.png");
+  const doc = file("notes.txt");
+  const added: ThreadAttachmentEntry[] = [];
+  await using pane = await openPane({
+    initialMode: "pick",
+    list: listOf([image]),
+    addToChat: async (entries) => {
+      added.push(...entries);
+      return { added: entries, didNotFit: [], failed: [] };
+    },
+  });
+  await pane.press(tile(image.name, "web-check"));
+  await pane.show({ filter: { ...EVERYTHING, kind: "file" }, list: listOf([doc]) });
+  await pane.press("Select all");
+  expect(pane.title()).toBe("2 selected");
+  await pane.press("Deselect all");
+  expect(pane.title()).toBe("1 selected");
+  await pane.press(tile(doc.name));
+  await pane.press("Add 2 to chat");
+  expect(added).toEqual([image, doc]);
+});
+
+it("excludes shown images from bulk and viewer deletion", async () => {
+  const image: ThreadAttachmentEntry = { ...screenshot("plot.png"), key: "shown-image:call:plot" };
+  const doc = file("notes.txt");
+  const deleted: ThreadAttachmentEntry[] = [];
+  await using pane = await openPane({
+    list: listOf([image, doc]),
+    deleteEntries: async (entries) => {
+      deleted.push(...entries);
+      return entries;
+    },
+  });
+  await pane.press("Select");
+  await pane.press(tile(image.name, "web-check"));
+  expect(pane.buttons()).not.toContain("Delete");
+  await pane.press(tile(doc.name));
+  await pane.press("Delete");
+  expect(deleted).toEqual([doc]);
+  expect(pane.title()).toBe("1 selected");
+  await pane.press("Cancel");
+  await pane.press(tile(image.name, "web-check"));
+  expect(pane.viewer.opened[0]?.[5]).not.toHaveProperty("delete");
+});
+
+it("opens videos with the file action context", async () => {
+  const video = file("clip.mp4", { kind: "video", mimeType: "video/mp4" });
+  await using pane = await openPane({ list: listOf([video]) });
+  await pane.press(tile(video.name) + ", Video");
+  expect(pane.calls).toEqual([
+    [
+      "open file",
+      expect.objectContaining({
+        attachmentKind: "video",
+        attachmentKey: video.key,
+        recordId: "message-clip.mp4",
+      }),
+    ],
+  ]);
 });

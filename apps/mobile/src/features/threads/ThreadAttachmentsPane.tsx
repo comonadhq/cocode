@@ -43,7 +43,6 @@ import {
 import { IconButton } from "../../components/ui/IconButton";
 import { SearchField } from "../../components/ui/SearchField";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { openAttachmentFile } from "../../lib/attachmentFile";
 import {
@@ -55,7 +54,6 @@ import { useNowMinuteMs } from "../../lib/clock";
 import type { OpenedAttachmentFile } from "../../lib/composerImages";
 import { filePreviewKey } from "../../lib/filePreviewGallery";
 import { createDayHeading } from "../../lib/time";
-import { attachmentVideoPreviewSource } from "../../lib/videoPreviewSource";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import type { ThreadAttachmentAccess } from "../../state/use-thread-attachment-actions";
 import type { AttachmentFileRouteParams } from "../files/AttachmentFileScreen";
@@ -376,9 +374,10 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
   const topInset = useContentTopInset();
   const formatTime = useMessageTimeFormatter();
   const nowMs = useNowMinuteMs();
-  const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string> | null>(() =>
-    props.initialMode === "pick" && access.canAddToChat ? new Set() : null,
-  );
+  const [selectedEntries, setSelectedEntries] = useState<ReadonlyMap<
+    string,
+    ThreadAttachmentEntry
+  > | null>(() => (props.initialMode === "pick" && access.canAddToChat ? new Map() : null));
   const [viewMode, setViewMode] = useState<AttachmentViewMode>("grid");
   const columns = viewMode === "grid" ? COLUMNS : 1;
   const inputRef = useRef<TextInputInstance>(null);
@@ -387,7 +386,6 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
     readonly source: FilePreviewSource;
     readonly entries: ReadonlyMap<string, ThreadAttachmentEntry>;
   } | null>(null);
-  const [video, setVideo] = useState<VideoPreviewSource | null>(null);
   const hasMovedOn = useRef(false);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a send that ends after the close must not close another screen
   useEffect(
@@ -427,27 +425,26 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
     columns,
   );
   const canSelect = access.canDelete || access.canAddToChat;
-  const isSelecting = canSelect && selectedKeys !== null;
-  const selected = isSelecting
-    ? entries.filter((entry) => selectedKeys.has(entry.key))
-    : NO_ENTRIES;
+  const isSelecting = canSelect && selectedEntries !== null;
+  const selected = isSelecting ? [...selectedEntries.values()] : NO_ENTRIES;
+  const deletableSelected = selected.filter(canDeleteThreadAttachment);
   const isFiltered = hasFilters(filter);
   const hasBar = isSelecting || pending === "add";
 
   const toggle = (entry: ThreadAttachmentEntry) => {
     hasMovedOn.current = true;
     void Haptics.selectionAsync();
-    setSelectedKeys((current) => {
-      const next = new Set(current);
-      if (!next.delete(entry.key)) next.add(entry.key);
+    setSelectedEntries((current) => {
+      const next = new Map(current);
+      if (!next.delete(entry.key)) next.set(entry.key, entry);
       return next;
     });
   };
   const deselect = (finished: ReadonlyArray<ThreadAttachmentEntry>) => {
-    const keys = new Set<string>(finished.map((entry) => entry.key));
-    setSelectedKeys((current) => {
+    setSelectedEntries((current) => {
       if (current === null) return null;
-      const left = new Set([...current].filter((key) => !keys.has(key)));
+      const left = new Map(current);
+      for (const entry of finished) left.delete(entry.key);
       return left.size === 0 && current.size > 0 ? null : left;
     });
   };
@@ -487,7 +484,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
       signal,
     );
   const deleteSelected = async () => {
-    const deleted = await props.deleteEntries(selected, () => setPending("delete"));
+    const deleted = await props.deleteEntries(deletableSelected, () => setPending("delete"));
     setPending(null);
     deselect(deleted);
   };
@@ -511,16 +508,6 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
       mimeType:
         entry.mimeType ?? (entry.kind === "video" ? "video/mp4" : "application/octet-stream"),
     };
-    if (entry.kind === "video") {
-      setVideo(
-        attachmentVideoPreviewSource(
-          environmentId,
-          { type: "file", id: file.attachmentId, ...file, sizeBytes: entry.sizeBytes ?? 0 },
-          tileIdentifier(entry),
-        ),
-      );
-      return;
-    }
     props.onOpenFile({
       environmentId,
       threadId,
@@ -557,17 +544,18 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
           },
         }
       : {}),
-    ...(access.canDelete
+    ...(access.canDelete && preview && [...preview.entries.values()].some(canDeleteThreadAttachment)
       ? {
           onDelete: async (item) => {
             const entry = shownEntry(item);
-            if (!entry) return "kept";
+            if (!entry || !canDeleteThreadAttachment(entry)) return "kept";
             const deleted = await props.deleteEntries([entry]);
             deselect(deleted);
             return deleted.length > 0 ? "deleted" : "kept";
           },
         }
       : {}),
+    openThreadLabel: gt`Show in chat`,
     onOpenThread: (item) => {
       const entry = shownEntry(item);
       if (knownThreads.some((thread) => thread.deleted && thread.threadId === entry?.threadId)) {
@@ -591,7 +579,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
         )}`
     : undefined;
   const hasEntries = entries.length > 0;
-  const isAllSelected = hasEntries && selected.length === entries.length;
+  const isAllSelected = hasEntries && entries.every((entry) => selectedEntries?.has(entry.key));
   const selectAll = isAllSelected ? gt`Deselect all` : gt`Select all`;
   const select = gt`Select`;
   const isUnknown =
@@ -602,7 +590,11 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
   const header = props.renderHeader({
     title: isSelecting ? gt`${{ count: selected.length }} selected` : gt`Attachments`,
     subtitle: isSelecting || list?.total === 0 ? undefined : countText,
-    onCancelSelection: isSelecting ? () => setSelectedKeys(null) : null,
+    onCancelSelection: isSelecting
+      ? props.initialMode === "pick"
+        ? () => props.onOpenThread(threadId)
+        : () => setSelectedEntries(null)
+      : null,
     actions: isSelecting
       ? [
           {
@@ -610,7 +602,14 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
             iosText: selectAll,
             icon: "checkmark.circle",
             onPress: () =>
-              setSelectedKeys(new Set(isAllSelected ? [] : entries.map((entry) => entry.key))),
+              setSelectedEntries((current) => {
+                const next = new Map(current);
+                for (const entry of entries) {
+                  if (isAllSelected) next.delete(entry.key);
+                  else next.set(entry.key, entry);
+                }
+                return next;
+              }),
           },
         ]
       : canSelect && (hasEntries || isLoadingFilter)
@@ -620,7 +619,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
               iosText: select,
               icon: "checkmark.circle",
               disabled: pending !== null || isLoadingFilter,
-              onPress: () => setSelectedKeys(new Set()),
+              onPress: () => setSelectedEntries(new Map()),
             },
           ]
         : [],
@@ -731,7 +730,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
         sourceIdentifier={tileIdentifier(entry)}
         isConnected={access.isConnected}
         isSelecting={isSelecting}
-        isSelected={isSelecting && selectedKeys.has(entry.key)}
+        isSelected={isSelecting && selectedEntries.has(entry.key)}
         onPress={() => (isSelecting ? toggle(entry) : open(entry))}
         layout={viewMode}
         actions={isSelecting ? [] : actionsFor(entry)}
@@ -902,7 +901,7 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
               icon="trash"
               variant="danger"
               accessibilityLabel={gt`Delete`}
-              disabled={!access.canDelete || pending !== null || selected.length === 0}
+              disabled={!access.canDelete || pending !== null || deletableSelected.length === 0}
               onPress={() => void deleteSelected()}
             />
           ) : null}
@@ -913,7 +912,6 @@ export function ThreadAttachmentsPane(props: ThreadAttachmentsPaneProps) {
         onRequestClose={closePreview}
         imageActions={imageActions}
       />
-      <VideoPreviewModal source={video} onRequestClose={() => setVideo(null)} />
     </>
   );
 }

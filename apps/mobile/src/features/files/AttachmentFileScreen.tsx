@@ -1,3 +1,5 @@
+import { VideoPreviewModal } from "../../components/ui/VideoPreviewModal";
+import { attachmentVideoPreviewSource } from "../../lib/videoPreviewSource";
 import { requestThreadMessageJump } from "@cocode/client-runtime/thread-message-jump";
 import { canDeleteThreadAttachment } from "@cocode/client-runtime/state/threadAttachments";
 import type { ThreadAttachmentEntry } from "@cocode/contracts/threadAttachments";
@@ -103,10 +105,20 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     attachment: localAttachment,
   });
   const [nativeOpen, setNativeOpen] = useState(false);
-  const nativeKind = nativeViewerKind(document.kind);
-  const [nativeViewer, setNativeViewer] = useState<"pending" | "open" | "unavailable" | null>(
-    nativeKind ? "pending" : null,
-  );
+  const video =
+    params.attachmentKind === "video" && environmentId
+      ? attachmentVideoPreviewSource(environmentId, {
+          type: "file",
+          id: params.attachmentId,
+          name: params.name,
+          mimeType: params.mimeType,
+          sizeBytes,
+        })
+      : null;
+  const nativeKind = nativeViewerKind(video ? "video" : document.kind);
+  const [nativeViewer, setNativeViewer] = useState<
+    "pending" | "open" | "closed" | "unavailable" | null
+  >(nativeKind ? "pending" : null);
   const [nativeError, setNativeError] = useState<string | null>(null);
   const pendingNativeError = useRef<string | null>(null);
   const handleBack = () => {
@@ -142,7 +154,8 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       setNativeViewer("unavailable");
       return;
     }
-    handleBack();
+    if (attachmentActions.length > 0) setNativeViewer("closed");
+    else handleBack();
   };
   const removeFromDraft = () => {
     if (!draftKey) return;
@@ -282,7 +295,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     uri
       ? ({
           id: "open-viewer",
-          title: gt`Open in file viewer`,
+          title: video ? gt`Play video` : gt`Open in file viewer`,
           icon: "arrow.up.left.and.arrow.down.right",
           inline: false,
           onPress: () => {
@@ -403,6 +416,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
               }
             : undefined
         }
+        isVideo={video !== null}
         nativeViewer={nativeViewer}
         nativeError={nativeError}
         onOpenNative={() => {
@@ -410,7 +424,9 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
           setNativeOpen(true);
         }}
       />
-      {nativeOpen && nativeSource ? (
+      {nativeOpen && video ? (
+        <VideoPreviewModal source={video} onRequestClose={handleNativeClose} />
+      ) : nativeOpen && nativeSource ? (
         <FilePreviewModal
           source={nativeSource}
           onRequestClose={handleNativeClose}

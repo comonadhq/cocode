@@ -2,6 +2,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import * as Video from "../../components/ui/VideoPreviewModal";
 import * as Entities from "../../state/entities";
 
 import type { ZipTreeRow } from "@cocode/client-runtime/zip/tree";
@@ -130,7 +131,11 @@ vi.mock("../../components/ui/useBarInset", () => ({
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Progress", () => ({ Progress: () => null }));
 vi.mock("../../components/PierreEntryIcon", () => ({ PierreEntryIcon: () => null }));
-vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
+vi.mock("../../components/ui/FilePreviewModal", () => ({
+  FilePreviewModal: ({ onRequestClose }: { onRequestClose: () => void }) => (
+    <button onClick={onRequestClose}>Dismiss document</button>
+  ),
+}));
 vi.mock("../../lib/copyTextWithHaptic", () => ({}));
 vi.mock("./SourceFileSurface", () => ({
   SourceFileSurface: (props: { readonly contents: string }) => <pre>{props.contents}</pre>,
@@ -268,3 +273,50 @@ it("opens an oversized ZIP chat attachment after the user confirms", async () =>
   );
   expect(add?.disabled).toBe(false);
 });
+
+it.each([
+  ["report.pdf", "application/pdf", "file", "Dismiss document", "Open in file viewer"],
+  ["clip.mp4", "video/mp4", "video", "Dismiss video", "Play video"],
+] as const)(
+  "returns to file actions and reopens %s after dismissal",
+  async (name, mimeType, attachmentKind, dismiss, reopen) => {
+    const screen = setup();
+    using player = vi.spyOn(Video, "VideoPreviewModal");
+    player.mockImplementation(({ onRequestClose }) => (
+      <button onClick={onRequestClose}>Dismiss video</button>
+    ));
+    await act(async () =>
+      screen.root.render(
+        <AttachmentFileScreen
+          route={{
+            params: {
+              environmentId: "environment-1",
+              threadId: "thread-1",
+              attachmentId: "attachment-1",
+              attachmentKey: "attachment:attachment-1",
+              recordId: "message-1",
+              name,
+              mimeType,
+              attachmentKind,
+              sizeBytes: "400",
+            },
+          }}
+        />,
+      ),
+    );
+    const close = () =>
+      screen.container
+        .querySelectorAll("button")
+        .values()
+        .find((button) => button.textContent === dismiss);
+    expect(close()).toBeDefined();
+    await act(async () => close()?.click());
+    expect(screen.container.textContent).toContain("Show in chat");
+    const button = screen.container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${reopen}"]`,
+    );
+    expect(button).not.toBeNull();
+    await act(async () => button?.click());
+    expect(close()).toBeDefined();
+  },
+);

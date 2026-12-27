@@ -3497,6 +3497,7 @@
   "f540512317e4ec1a": "Add the commits as they are. Needs the branch to contain the base.",
   "96e36e0333af5535": "Settled threads",
   "d640091c26cf252c": "Video",
+  "98ee8f5ba993e3fd": "Play video",
   "89225c450ff7f5a6": ["Some file contents are unavailable. Open the ", ["term", "select", { "cr": "change request", "mr": "merge request", "other": "pull request" }], " on its provider to see the full changes."],
   "f6c74e8a09b35ab9": "Changes",
   "ebb18a7a7d62c401": "Approved",

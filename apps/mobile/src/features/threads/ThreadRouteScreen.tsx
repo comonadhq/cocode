@@ -1,3 +1,4 @@
+import { threadActivityItems } from "./threadHeaderMenus";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@cocode/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
@@ -9,7 +10,7 @@ import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTu
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@cocode/client-runtime/worktree-setup";
-import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
+import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import {
   backgroundWorkRefusedRunId,
   isBackgroundWorkRefusal,
@@ -1623,23 +1624,15 @@ function ThreadRouteContent(
   const hasSubagents = useThreadHasSubagents(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
-  const activityItems: AppBarMenuItem[] = [];
-  if (hasSubagents && !props.inspectorPresentation) {
-    activityItems.push({
-      id: "thread-agents",
-      title: gt`Agents`,
-      icon: "person.2",
-      onPress: handleOpenAgentsInspector,
-    });
-  }
-  if (attachmentAccess.isSupported) {
-    activityItems.push({
-      id: "thread-attachments",
-      title: gt`Attachments`,
-      icon: "paperclip",
-      onPress: handleOpenAttachments,
-    });
-  }
+  const activityItems = threadActivityItems({
+    agents:
+      hasSubagents && !props.inspectorPresentation
+        ? { title: gt`Agents`, onPress: handleOpenAgentsInspector }
+        : null,
+    attachments: attachmentAccess.isSupported
+      ? { title: gt`Attachments`, onPress: handleOpenAttachments }
+      : null,
+  });
   if (canShowSideChats) {
     activityItems.push({
       id: "thread-side-chats",
