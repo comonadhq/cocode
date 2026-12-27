@@ -126,7 +126,43 @@ describe("threadHtmlRenderAttachmentIds", () => {
         render(other),
         render(createAttachmentId("thread-a", "html")!, { isError: true }),
         { toolName: "mcp__cocode__html_preview", output: render(own).output },
+        {
+          toolName: "mcp__cocode__cocode_thread_attach",
+          output: {
+            publishedAttachments: [
+              {
+                type: "file",
+                id: own,
+                name: "audit.csv",
+                mimeType: "text/csv",
+                sizeBytes: 12,
+              },
+              {
+                type: "file",
+                id: other,
+                name: "other.csv",
+                mimeType: "text/csv",
+                sizeBytes: 12,
+              },
+            ],
+          },
+        },
+        {
+          toolName: "mcp__cocode__cocode_thread_attach",
+          output: {
+            isError: true,
+            publishedAttachments: [
+              {
+                type: "file",
+                id: createAttachmentId("thread-a", "csv")!,
+                name: "err.csv",
+                mimeType: "text/csv",
+                sizeBytes: 12,
+              },
+            ],
+          },
+        },
       ]),
-    ).toEqual([own]);
+    ).toEqual([own, own]);
   });
 });

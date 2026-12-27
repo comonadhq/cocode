@@ -559,6 +559,11 @@ const migrationEntries = [
     () => import("./Migrations/190_LatestAuthoredMessageIndex.ts"),
   ],
   [191, "FewerEventIndexWrites", () => import("./Migrations/191_FewerEventIndexWrites.ts")],
+  [
+    192,
+    "PublishedAttachmentsInlineWorkOutput",
+    () => import("./Migrations/192_PublishedAttachmentsInlineWorkOutput.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
