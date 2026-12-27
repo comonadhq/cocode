@@ -55,6 +55,7 @@ import {
 import type { ToolCallVisibility } from "@cocode/contracts/settings";
 import type { RemovedThreadAttachment } from "@cocode/contracts/threadAttachments";
 import {
+  resolveCoCodeMcpToolId,
   resolveCoCodeMcpToolDefinition,
   type CoCodeMcpToolLogo,
   type CoCodeMcpToolPresentation,
@@ -102,6 +103,9 @@ import type { McpAppReference } from "@cocode/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   homeWidgetIdFromToolItem,
+  publishedAttachmentsFromToolItem,
+  THREAD_ATTACH_TOOL_NAME,
+  type PublishedAttachmentsPayload,
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
   mcpAppFromToolItem,
@@ -196,6 +200,29 @@ export interface LocalThreadMessage {
   readonly updatedAt: string;
 }
 
+export interface PublishedAttachments extends PublishedAttachmentsPayload {
+  readonly removedAttachments?: ReadonlyArray<RemovedThreadAttachment>;
+}
+
+export function publishedAttachmentsForTimeline(
+  item: OrchestrationV2TurnItem,
+): PublishedAttachments | undefined {
+  if (item.type !== "dynamic_tool" || item.status !== "completed") return undefined;
+  const payload = publishedAttachmentsFromToolItem(item);
+  if (!payload) {
+    if (
+      !item.removedAttachments?.length ||
+      resolveCoCodeMcpToolId(item.toolName) !== THREAD_ATTACH_TOOL_NAME
+    )
+      return undefined;
+    return { attachments: [], removedAttachments: item.removedAttachments };
+  }
+  return {
+    ...payload,
+    ...(item.removedAttachments ? { removedAttachments: item.removedAttachments } : {}),
+  };
+}
+
 type RawThreadFeedEntry = (
   | {
       readonly type: "message";
@@ -210,6 +237,14 @@ type RawThreadFeedEntry = (
       readonly runId: RunId | null;
       readonly activity: ThreadFeedActivity;
     }
+  | (PublishedAttachments & {
+      readonly type: "published-attachments";
+      readonly itemId: TurnItemId;
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly historyEndOrdinal: number;
+    })
   | {
       readonly type: "html-render";
       readonly itemId: TurnItemId;
@@ -268,7 +303,15 @@ export interface ThreadFeedStreamingTextSource {
 type ThreadFeedEntryContent =
   | Extract<
       RawThreadFeedEntry,
-      { type: "message" | "html-render" | "home-widget" | "sent-message" | "mcp-app" }
+      {
+        type:
+          | "message"
+          | "published-attachments"
+          | "html-render"
+          | "home-widget"
+          | "sent-message"
+          | "mcp-app";
+      }
     >
   | {
       readonly type: "activity-group";
@@ -1467,7 +1510,11 @@ export function threadFeedEntryMatchesSource(
   sourceId: string,
 ): boolean {
   if (entry.type === "message") return entry.id === sourceId;
-  if (entry.type === "sent-message" || entry.type === "html-render")
+  if (
+    entry.type === "published-attachments" ||
+    entry.type === "sent-message" ||
+    entry.type === "html-render"
+  )
     return entry.itemId === sourceId;
   if (entry.type !== "activity-group") return false;
   const item = entry.activities?.[0]?.projectedItem.item;
@@ -1527,6 +1574,7 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
   return entry.type === "activity-group" ||
     entry.type === "html-render" ||
     entry.type === "home-widget" ||
+    entry.type === "published-attachments" ||
     entry.type === "sent-message" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
@@ -2028,6 +2076,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
   return (
     entry.type === "html-render" ||
     entry.type === "home-widget" ||
+    entry.type === "published-attachments" ||
     entry.type === "sent-message" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
@@ -3594,6 +3643,22 @@ export function buildThreadFeed(
       continue;
     }
     const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
+    const published = publishedAttachmentsForTimeline(item);
+    if (published) {
+      const entry: RawThreadFeedEntry = {
+        type: "published-attachments",
+        itemId: item.id,
+        id: `published-attachments:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        historyEndOrdinal: item.ordinal,
+        createdAt,
+        runId: item.runId,
+        ...published,
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
     const render =
       item.type === "dynamic_tool" && item.status === "completed"
         ? htmlRenderFromToolItem(item)

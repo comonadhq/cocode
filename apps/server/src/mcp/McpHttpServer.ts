@@ -1,3 +1,4 @@
+import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { graphemePrefix } from "@cocode/shared/graphemes";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
@@ -1623,7 +1624,7 @@ export const layerProjectRegistration = servedToolkitRegistration(
 export const layerAttachmentToolkit = Layer.merge(
   imageToolRegistration(registerAttachmentRead(), AttachmentHandlers.layerRead),
   servedToolkitRegistration(AttachmentToolkit, AttachmentHandlers.layer).pipe(
-    Layer.provide(PendingUploadOwners.layer),
+    Layer.provide(Layer.merge(PendingUploadOwners.layer, WorkspacePaths.layer)),
   ),
 );
 

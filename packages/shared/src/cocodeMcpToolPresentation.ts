@@ -72,6 +72,9 @@ export type CoCodeMcpToolSummaryAction =
   | "mcp-server-remove"
   | "attachment-prepare"
   | "attachment-discard"
+  | "attachment-publish"
+  | "attachment-export"
+  | "attachment-remove"
   | "attachment-send"
   | "attachment-read"
   | "attachment-list"
@@ -522,6 +525,18 @@ const COCODE_MCP_TOOL_DEFINITIONS = {
   cocode_attachment_discard: tool(
     ["Discard", "Discarding", "Discarded", "a pending attachment"],
     "attachment-discard",
+  ),
+  cocode_thread_attach: tool(
+    ["Attach", "Attaching", "Attached", "files to this thread"],
+    "attachment-publish",
+  ),
+  cocode_thread_attachment_export: tool(
+    ["Export", "Exporting", "Exported", "a thread attachment"],
+    "attachment-export",
+  ),
+  cocode_thread_attachments_remove: tool(
+    ["Remove", "Removing", "Removed", "thread attachments"],
+    "attachment-remove",
   ),
   cocode_thread_send_attachments: tool(
     ["Send", "Sending", "Sent", "attachments"],

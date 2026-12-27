@@ -138,6 +138,7 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
     case "pending-fold":
     case "html-render":
     case "home-widget":
+    case "published-attachments":
     case "sent-message":
     case "mcp-app":
       return false;

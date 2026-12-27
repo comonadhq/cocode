@@ -1,4 +1,6 @@
+import * as Schema from "effect/Schema";
 import {
+  ChatAttachmentId,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@cocode/contracts/chatAttachment";
@@ -47,7 +49,27 @@ interface ResultEnvelope {
   failed: boolean;
 }
 
+export const THREAD_ATTACH_TOOL_NAME = "cocode_thread_attach";
+export const PublishedThreadAttachment = Schema.Struct({
+  id: ChatAttachmentId,
+  type: Schema.Literals(["image", "file"]),
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
+  mimeType: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  sizeBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  caption: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+});
+export type PublishedThreadAttachment = typeof PublishedThreadAttachment.Type;
+export interface PublishedAttachmentsPayload {
+  readonly attachments: ReadonlyArray<PublishedThreadAttachment>;
+  readonly caption?: string;
+}
+const readPublished = Schema.decodeUnknownOption(
+  Schema.Array(PublishedThreadAttachment).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+);
+
 interface CompactToolOutput {
+  publishedAttachments?: ReadonlyArray<PublishedThreadAttachment>;
+  caption?: string;
   isError?: true;
   threadId?: string;
   /** The link a call that wrote to or launched `threadId` returned, which names its environment. */
@@ -177,6 +199,14 @@ export function compactDynamicToolOutput(
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
+    if (Array.isArray(data.publishedAttachments) && data.publishedAttachments.length <= 8) {
+      const files = readPublished(data.publishedAttachments);
+      if (files._tag === "Some") {
+        output.publishedAttachments = files.value;
+        if (typeof data.caption === "string" && data.caption.length <= 500)
+          output.caption = data.caption;
+      }
+    }
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
@@ -270,6 +300,15 @@ export function compactDynamicToolOutput(
   if (!oversized()) {
     return output;
   }
+  if (output.publishedAttachments) {
+    const batch = {
+      publishedAttachments: output.publishedAttachments,
+      ...(output.isError ? { isError: true as const } : {}),
+    };
+    if (encoder.encode(JSON.stringify(batch)).byteLength <= MAX_METADATA_BYTES) return batch;
+    delete output.publishedAttachments;
+    delete output.caption;
+  }
   delete output.threads;
   delete output.threadId;
   delete output.link;
@@ -335,6 +374,23 @@ export function previewRecordingIdFromToolItem(item: {
   return result.failed || budget.exceeded ? undefined : boundedId(result.data?.id);
 }
 
+export function publishedAttachmentsFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): PublishedAttachmentsPayload | undefined {
+  if (
+    item.toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
+    resolveCoCodeMcpToolId(item.toolName) !== THREAD_ATTACH_TOOL_NAME
+  )
+    return undefined;
+  const output = compactDynamicToolOutput(item.output, item.toolName);
+  if (!output?.publishedAttachments || output.isError) return undefined;
+  return {
+    attachments: output.publishedAttachments,
+    ...(output.caption === undefined ? {} : { caption: output.caption }),
+  };
+}
+
 /**
  * Compact structured result a CoCode MCP tool carries on its turn item.
  * Preserves every metadata field clients, summaries, and attachment retention read.
@@ -344,8 +400,13 @@ export function compactCoCodeMcpToolOutput(
   value: unknown,
 ): Record<string, unknown> | undefined {
   const resolved = resolveCoCodeMcpToolId(toolName);
-  if (resolved === null) return undefined;
   const compact = compactDynamicToolOutput(value, resolved);
+  if (
+    resolved === null &&
+    toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
+    !compact?.publishedAttachments
+  )
+    return undefined;
   if (resolved === "preview_recording_stop" && !compact?.isError) {
     const recordingId = previewRecordingIdFromToolItem({ toolName: resolved, output: value });
     if (recordingId !== undefined) {
@@ -522,11 +583,17 @@ export function omitToolOutputFile(value: unknown, attachmentId: string, depth =
   if (!Predicate.isObject(value)) return value;
   if (value.id === attachmentId) return {};
   return Object.fromEntries(
-    Object.entries(value).flatMap(([key, entry]) =>
-      key === "htmlRender" && Predicate.isObject(entry) && entry.attachmentId === attachmentId
+    Object.entries(value).flatMap(([key, entry]) => {
+      if (key === "publishedAttachments" && Array.isArray(entry)) {
+        const kept = entry.filter((file) => !Predicate.isObject(file) || file.id !== attachmentId);
+        return kept.length ? [[key, kept]] : [];
+      }
+      return key === "htmlRender" &&
+        Predicate.isObject(entry) &&
+        entry.attachmentId === attachmentId
         ? []
-        : [[key, next(entry)]],
-    ),
+        : [[key, next(entry)]];
+    }),
   );
 }
 

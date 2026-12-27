@@ -38,7 +38,8 @@ import { ThreadAttachmentsRemoveCommand } from "@cocode/contracts/threadAttachme
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import { attachmentsOf, shownImagesOf } from "@cocode/shared/threadAttachments";
+import { attachmentCountOf, canHoldStoredFile } from "./attachmentCount.ts";
+import { attachmentsOf, storedFilesOf, shownImagesOf } from "@cocode/shared/threadAttachments";
 import { savedScreenshotName } from "@cocode/shared/toolOutput";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -392,6 +393,37 @@ const failedPreparation = (run: OrchestrationV2Run): ReadonlyArray<Orchestration
 };
 
 it.layer(layerTest)("thread.attachments.remove", (it) => {
+  it.effect(
+    "[control:attachments-published-count-law] a publish row owns only its remaining files",
+    () =>
+      Effect.gen(function* () {
+        const id = ThreadId.make("published");
+        const a = picture(id, 1),
+          b = picture(id, 2);
+        const item = makeDynamicToolItem(id, TurnItemId.make("published-item"), start, {
+          toolName: "cocode_thread_attach",
+          output: { publishedAttachments: [a, b] },
+        });
+        assert.isTrue(canHoldStoredFile(item.type, "cocode_thread_attach"));
+        const thread = yield* openThread(id, turnItemUpdatedEvent("published-event", item));
+        for (const expected of [[a, b], [b], []]) {
+          const row = requirePresent(
+            (yield* thread.projection).turnItems.find((t) => t.id === item.id),
+          );
+          assert.equal(attachmentCountOf(row), expected.length);
+          assert.deepEqual(
+            storedFilesOf(row),
+            expected.map((f) => f.id),
+          );
+          assert.deepEqual(
+            attachmentsOf(row).map((a) => a.key),
+            expected.map(keyOf),
+          );
+          const first = expected[0];
+          if (first) yield* thread.remove(first.id, keyOf(first));
+        }
+      }),
+  );
   it.effect(
     "a file leaves the message and the answer first, and the disk after the commit [control:attachments-file-after-record]",
     () =>

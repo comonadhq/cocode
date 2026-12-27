@@ -122,7 +122,7 @@ const MEDIA_EDGE_CLASS_NAME =
 
 // Attachments carry no dimensions, so the frame keeps its 192px reservation until the image
 // loads. Most screenshots fill that height; only a short image that loads on screen shrinks it.
-function LoneMessageImage({
+export function LoneMessageImage({
   name,
   mimeType,
   src,
@@ -172,7 +172,7 @@ const FOLDED_BODY_CLIP_CLASS_NAME = "overflow-hidden rounded-b-2xl";
 const BUBBLE_CHIP_CLASS_NAME =
   "[&_[data-slot=context-chip]]:[--context-chip-message-ink:var(--context-chip-message)]";
 
-function UserFileCard({
+export function UserFileCard({
   file,
   copyMarkdown,
   className,

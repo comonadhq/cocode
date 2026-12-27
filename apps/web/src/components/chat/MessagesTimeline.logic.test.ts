@@ -32,6 +32,7 @@ import {
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  timelineEntryMatchesJump,
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
   deriveQuestionRoundMessageId,
@@ -4520,5 +4521,54 @@ describe("deriveQuestionRoundMessageId", () => {
       supportsConversationRollback: false,
     });
     expect(deriveQuestionRoundMessageId(rows, waitsOnUser)).toBe(expected);
+  });
+});
+
+it("projects published attachments at the tool id used by Show in chat", () => {
+  const fixture = makeStreamingTimelineFixture();
+  const source = fixture.visibleTurnItems[0]!;
+  const file = {
+    id: "report",
+    type: "file",
+    name: "report.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 42,
+  };
+  const item: OrchestrationV2TurnItem = {
+    ...source.item,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    nodeId: null,
+    id: TurnItemId.make("publish"),
+    runId: fixture.runId,
+    type: "dynamic_tool",
+    status: "completed",
+    toolName: "cocode_thread_attach",
+    input: {},
+    output: { publishedAttachments: [file], caption: "Report" },
+  };
+  const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+    visibleTurnItems: [{ ...source, item, sourceItemId: item.id }],
+    optimisticMessages: [],
+  });
+  const jumpId = MessageId.make(item.id);
+  const target = timelineEntries.find((entry) => timelineEntryMatchesJump(entry, jumpId));
+  expect(target?.id).toBe(item.id);
+  const rows = deriveMessagesTimelineRows({
+    timelineEntries,
+    isWorking: true,
+    runningRunId: fixture.runId,
+    activeTurnStartedAt: fixture.time(0),
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+    revealedMessageId: jumpId,
+  });
+  expect(rows.find((row) => row.id === target?.id)).toMatchObject({
+    kind: "published-attachments",
+    attachments: [file],
+    caption: "Report",
+    historyEndOrdinal: item.ordinal,
   });
 });

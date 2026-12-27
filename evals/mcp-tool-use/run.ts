@@ -74,7 +74,10 @@ import {
   scheduledResponseContext,
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
-import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
+import {
+  AttachmentReadToolkit,
+  AttachmentToolkit,
+} from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
@@ -525,6 +528,7 @@ const cocodeSourceTools: ReadonlyArray<Tool.Any> = [
   ThreadToolkit,
   SharedContextToolkit,
   AttachmentToolkit,
+  AttachmentReadToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
   ThemeToolkit,

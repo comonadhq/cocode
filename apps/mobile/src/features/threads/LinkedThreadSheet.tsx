@@ -1,3 +1,4 @@
+import { DeletedAttachments } from "./DeletedAttachments";
 import {
   StackActions,
   useIsFocused,
@@ -170,6 +171,19 @@ function LinkedThreadEntry(props: {
         {entry.activities.map((activity) => (
           <ActivityRow key={activity.id} activity={activity} target={props.target} />
         ))}
+      </View>
+    );
+  }
+  if (entry.type === "published-attachments") {
+    return (
+      <View className="gap-1.5">
+        {entry.caption ? <Text selectable>{entry.caption}</Text> : null}
+        {entry.attachments.map((file) => (
+          <Text selectable key={file.id} className="text-sm text-foreground-muted">
+            {file.name}
+          </Text>
+        ))}
+        <DeletedAttachments removed={entry.removedAttachments} />
       </View>
     );
   }

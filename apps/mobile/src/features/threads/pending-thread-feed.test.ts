@@ -192,6 +192,16 @@ describe("question round gate", () => {
     render: { attachmentId: "render", title: "Chart", height: 200 },
     createdAt: "2026-09-06T11:00:00.000Z",
   });
+  const published: PendingThreadFeedEntry = {
+    type: "published-attachments",
+    id: "published:call",
+    itemId: TurnItemId.make("publish"),
+    runId: firstRun,
+    historyEndOrdinal: 2,
+    createdAt: "2026-09-06T11:00:00.000Z",
+    attachments: [],
+    removedAttachments: [{ key: "attachment:plot", kind: "image" }],
+  };
   const thinking: PendingThreadFeedEntry = {
     type: "thinking",
     runId: null,
@@ -256,6 +266,7 @@ describe("question round gate", () => {
   it("locates a tool attachment in its folded run and work group", () => {
     const fold = { ...foldOf(firstRun), historyEndOrdinal: 1 };
     const toggle = { ...toggleOf(firstRun, false), historyEndOrdinal: 1 };
+    expect(matchesJumpSource(published, "publish")).toBe(true);
     expect(collapsedActivityParent(liveCall, [fold], "call")).toBe(fold);
     expect(collapsedActivityParent(liveCall, [toggle], "call")).toBe(toggle);
     expect(liveCall.some((row) => matchesJumpSource(row, "call"))).toBe(true);
@@ -331,6 +342,7 @@ describe("question round gate", () => {
       true,
       null,
     ],
+    ["nothing after a published attachment was deleted", [...asked, published], true, null],
     ["nothing while the thread does not wait on the user", asked, false, null],
     [
       "nothing once a queued message follows it",

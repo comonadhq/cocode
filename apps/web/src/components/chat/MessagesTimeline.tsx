@@ -124,6 +124,7 @@ import {
   resolveTimelineMinimapVisibleRange,
   resolveTimelineMinimapHitStrip,
   TIMELINE_MINIMAP_TARGET_OFFSET,
+  timelineEntryMatchesJump,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
   deriveQuestionRoundMessageId,
@@ -169,6 +170,7 @@ import {
   AssistantMetaTimelineRow,
   ProposedPlanTimelineRow,
   HtmlRenderTimelineRow,
+  PublishedAttachmentsTimelineRow,
   SentMessageTimelineRow,
   HomeWidgetTimelineRow,
   McpAppTimelineRow,
@@ -671,14 +673,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     pendingThreadMessageJump(routeThreadKey),
   );
   const jumpEntry = jumpId
-    ? timelineEntries.find(
-        (entry) =>
-          entry.id === jumpId ||
-          (entry.kind === "message" && entry.message.id === jumpId) ||
-          (entry.kind === "work" &&
-            (entry.entry.id === jumpId ||
-              entry.entry.projectedItem?.item.id.toString() === jumpId)),
-      )
+    ? timelineEntries.find((entry) => timelineEntryMatchesJump(entry, jumpId))
     : undefined;
   const [jumpHighlight, setJumpHighlight] = useState<string | null>(null);
   const [expandedJump, setExpandedJump] = useState<MessageId | null>(null);
@@ -2281,6 +2276,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "event" ||
                   row.kind === "attempt-fold" ||
                   row.kind === "html-render" ||
+                  row.kind === "published-attachments" ||
                   row.kind === "sent-message" ||
                   row.kind === "home-widget" ||
                   row.kind === "mcp-app" ||
@@ -2333,6 +2329,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
+      {row.kind === "published-attachments" ? <PublishedAttachmentsTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
       {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}

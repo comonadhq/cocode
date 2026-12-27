@@ -101,6 +101,15 @@ import {
 } from "@cocode/shared/toolActivityCopy";
 import { isHostPath } from "@cocode/shared/path";
 
+export function timelineEntryMatchesJump(entry: TimelineEntry, jumpId: string) {
+  return (
+    entry.id === jumpId ||
+    (entry.kind === "message" && entry.message.id === jumpId) ||
+    (entry.kind === "work" &&
+      (entry.entry.id === jumpId || entry.entry.projectedItem?.item.id.toString() === jumpId))
+  );
+}
+
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
     return entry.message.role === "assistant" ? (entry.message.runId ?? null) : null;
@@ -109,6 +118,7 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     return entry.proposedPlan.runId;
   }
   if (
+    entry.kind === "published-attachments" ||
     entry.kind === "html-render" ||
     entry.kind === "home-widget" ||
     entry.kind === "mcp-app" ||
@@ -752,6 +762,7 @@ type MessagesTimelineRowContent =
       createdAt: string;
       proposedPlan: ProposedPlan;
     }
+  | Extract<TimelineEntry, { kind: "published-attachments" }>
   | {
       kind: "html-render";
       id: string;
@@ -851,6 +862,7 @@ function rowMayTrailFinalAnswer(row: MessagesTimelineRow, runId: RunId): boolean
       );
     case "viewed-images":
     case "proposed-plan":
+    case "published-attachments":
     case "html-render":
     case "home-widget":
     case "sent-message":
@@ -1010,6 +1022,7 @@ function deriveSupersededAttemptFolds(
       unfoldedRunIds.has(entry.attempt.runId) ||
       (entry.kind === "message" && entry.message.role === "user") ||
       (entry.kind === "event" && entry.projectedItem.item.type === "handoff") ||
+      entry.kind === "published-attachments" ||
       entry.kind === "html-render" ||
       entry.kind === "home-widget" ||
       entry.kind === "mcp-app" ||
@@ -2059,7 +2072,12 @@ export function deriveMessagesTimelineRows(
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
-    if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
+    if (
+      (entry.kind === "published-attachments" ||
+        entry.kind === "html-render" ||
+        entry.kind === "mcp-app") &&
+      entry.runId !== null
+    ) {
       embeddedResultRunIds.add(entry.runId);
     }
   }
@@ -2800,6 +2818,10 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "published-attachments") {
+      nextRows.push({ ...timelineEntry, historyEndOrdinal: timelineEntry.historyOrdinal });
+      continue;
+    }
     if (timelineEntry.kind === "html-render") {
       nextRows.push({
         kind: "html-render",
@@ -3506,6 +3528,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
 
+    case "published-attachments": {
+      const other = b as typeof a;
+      return (
+        a.createdAt === other.createdAt &&
+        a.caption === other.caption &&
+        a.attachments === other.attachments &&
+        a.removedAttachments === other.removedAttachments
+      );
+    }
     case "html-render": {
       // Tool updates rebuild entries; preserve frames for unchanged pages.
       const bh = b as typeof a;

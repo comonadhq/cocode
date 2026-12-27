@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   commandIndicatesFailure,
+  publishedAttachmentsFromToolItem,
+  omitToolOutputFile,
   compactDynamicToolOutput,
   compactCoCodeMcpToolOutput,
   homeWidgetIdFromToolItem,
@@ -198,5 +200,38 @@ describe("toolOutputImages", () => {
         { type: "image", source: { type: "url", url: "https://example.com/a.png" } },
       ]),
     ).toEqual([]);
+  });
+});
+
+it("[control:attachments-published-count-law] preserves whole publications across compaction and removal", () => {
+  const file = { id: "a", type: "file", name: "notes", mimeType: "text/plain", sizeBytes: 1 };
+  const pair = [file, { ...file, id: "b" }];
+  const toolName = "cocode_thread_attach";
+  const payload = { publishedAttachments: pair, caption: "Notes" };
+  const output = compactCoCodeMcpToolOutput(toolName, { structuredContent: payload });
+  expect(output).toEqual(payload);
+  expect(compactCoCodeMcpToolOutput("execute", output)).toEqual(payload);
+  expect(publishedAttachmentsFromToolItem({ toolName, output })).toEqual({
+    attachments: pair,
+    caption: "Notes",
+  });
+  const one = omitToolOutputFile(output, "a");
+  expect(one).toEqual({ ...payload, publishedAttachments: pair.slice(1) });
+  expect(omitToolOutputFile(one, "b")).toEqual({ caption: "Notes" });
+  for (const bad of [
+    [],
+    [file, {}],
+    Array.from({ length: 9 }, () => ({ ...file })),
+    Array.from({ length: 8 }, () => ({ ...file, caption: "界".repeat(500) })),
+  ]) {
+    expect(
+      publishedAttachmentsFromToolItem({ toolName, output: { publishedAttachments: bad } }),
+    ).toBeUndefined();
+  }
+  expect(
+    publishedAttachmentsFromToolItem({ toolName, output: { ...payload, isError: true } }),
+  ).toBeUndefined();
+  expect(compactDynamicToolOutput({ ...payload, caption: "a".repeat(501) })).toEqual({
+    publishedAttachments: pair,
   });
 });

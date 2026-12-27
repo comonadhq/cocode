@@ -1,5 +1,11 @@
-import { MessageId } from "@cocode/contracts/baseSchemas";
-import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
+import { AgentAttachmentCreateUploadUrlInput } from "@cocode/contracts/assets";
+import {
+  StoredThreadAttachmentKey,
+  type ThreadAttachmentKey,
+  type ChatAttachment,
+  isProviderSendTurnSupportedImageMimeType,
+} from "@cocode/contracts/chatAttachment";
+import { MessageId, type ThreadId } from "@cocode/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
 import type {
   ThreadAttachmentEntry,
@@ -13,14 +19,20 @@ import { graphemePrefixByCodePoints } from "@cocode/shared/graphemes";
 import { readImageDimensions } from "@cocode/shared/imageDimensions";
 import { isNetworkPath } from "@cocode/shared/path";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { toolOutputImages } from "@cocode/shared/toolOutput";
+import {
+  toolOutputImages,
+  compactDynamicToolOutput,
+  THREAD_ATTACH_TOOL_NAME,
+} from "@cocode/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
 import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as AttachmentPreview from "../../../assets/AttachmentPreview.ts";
@@ -34,8 +46,11 @@ import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadAttachments from "../../../orchestration-v2/ThreadAttachments.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
+import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { isWithinRoot } from "../../../workspace/KnownWorkspaces.ts";
+import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -149,6 +164,297 @@ const listedThreads = (
     }));
 };
 
+const invalid = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const internalFile = () =>
+  invalid("This attachment points to a server-internal file and cannot be read.");
+const missing = invalid("The attachment file is no longer on disk.");
+
+const isUpload = Schema.is(AgentAttachmentCreateUploadUrlInput);
+const isStoredKey = Schema.is(StoredThreadAttachmentKey);
+
+const findAttachment = Effect.fn("mcp.findAttachment")(function* (input: {
+  readonly threadId?: ThreadId | undefined;
+  readonly key: ThreadAttachmentKey;
+  readonly scope?: "tree" | "thread" | undefined;
+}) {
+  const { projection } = yield* readThread(input.threadId);
+  const found = yield* (yield* ThreadAttachments.ThreadAttachments)
+    .findThreadAttachment({
+      threadId: projection.thread.id,
+      key: input.key,
+      scope: input.scope ?? "tree",
+    })
+    .pipe(Effect.mapError(unavailable));
+  if (!found) return yield* invalid("Attachment not found in this thread.");
+  return found;
+});
+
+const fileSource = Effect.fn("mcp.fileSource")(function* (
+  requestedPath: string,
+  workspaceRoot: string | null | undefined,
+  mime?: string | null,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const expanded = expandHomePath(requestedPath, yield* HostProcess.HomeDirectory);
+  if (!path.isAbsolute(expanded) && !workspaceRoot)
+    return yield* invalid("A relative path requires a workspace.");
+  const requested = path.resolve(workspaceRoot ?? "", expanded);
+  const outside = (file: string) =>
+    !workspaceRoot || !isWithinRoot(path, file, path.resolve(workspaceRoot));
+  const network = invalid("Cannot read a network path outside the workspace.");
+  if ((isNetworkPath(expanded) || isNetworkPath(requested)) && outside(requested))
+    return yield* network;
+  const internal = yield* makeIsServerInternalPath;
+  if (yield* internal(requested)) return yield* internalFile();
+  const file = yield* fs
+    .realPath(requested)
+    .pipe(Effect.mapError((error) => (error.reason._tag === "NotFound" ? missing : unavailable())));
+  if (isNetworkPath(file) && outside(file)) return yield* network;
+  if (yield* internal(file)) return yield* internalFile();
+  const info = yield* fs
+    .stat(file)
+    .pipe(Effect.mapError((error) => (error.reason._tag === "NotFound" ? missing : unavailable())));
+  if (info.type !== "File") return yield* invalid("Expected a regular file.");
+  const extension = path.extname(file);
+  return {
+    name: path.basename(requested),
+    mimeType: (
+      mime ??
+      hostPreviewMimeTypeFromExtension(extension) ??
+      "application/octet-stream"
+    ).toLowerCase(),
+    sizeBytes: Number(info.size),
+    read: fs
+      .readFile(file)
+      .pipe(
+        Effect.mapError((error) => (error.reason._tag === "NotFound" ? missing : unavailable())),
+      ),
+  };
+});
+
+const originalSource = Effect.fn("mcp.originalSource")(function* (
+  entry: ThreadAttachmentEntry,
+  workspaceRoot: string | null,
+) {
+  const { asset } = entry;
+  if (asset._tag === "tool-output-image") {
+    const orchestrator = yield* Effect.serviceOption(Orchestrator.OrchestratorV2);
+    if (Option.isNone(orchestrator)) return yield* unavailable();
+    const item = yield* orchestrator.value.getTurnItem(asset).pipe(Effect.mapError(unavailable));
+    const image =
+      item?.type === "dynamic_tool" ? toolOutputImages(item.output)[asset.index] : undefined;
+    if (image?.data === undefined) return yield* missing;
+    const data = image.data;
+    return {
+      name: entry.name,
+      mimeType: image.mimeType,
+      sizeBytes: Buffer.byteLength(data, "base64"),
+      read: Effect.sync(() => Buffer.from(data, "base64")),
+    };
+  }
+  if (asset._tag !== "attachment" && asset._tag !== "media-file")
+    return yield* invalid("Unsupported attachment source.");
+  const file =
+    asset._tag === "attachment"
+      ? resolveAttachmentPathById({
+          attachmentsDir: (yield* ServerConfig.ServerConfig).attachmentsDir,
+          attachmentId: asset.attachmentId,
+        })
+      : asset.path;
+  if (!file) return yield* missing;
+  const source = yield* fileSource(
+    file,
+    workspaceRoot,
+    asset._tag === "attachment" ? entry.mimeType : undefined,
+  );
+  return { ...source, name: entry.name };
+});
+
+const callerRoot = Effect.fn("mcp.callerRoot")(function* (threadId: ThreadId) {
+  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  if (Option.isNone(projects)) return undefined;
+  return yield* threadWorkspaceRoot(threadId).pipe(
+    Effect.provideService(ProjectService.ProjectService, projects.value),
+  );
+});
+
+const stageMcpAttachmentInputs = Effect.fn("mcp.stageMcpAttachmentInputs")(function* (
+  inputs: Tool.Parameters<typeof AttachmentToolkit.tools.cocode_thread_attach>["attachments"],
+  callerId: ThreadId | undefined,
+) {
+  const staged: ChatAttachment[] = [];
+  const workspace =
+    callerId && inputs.some((item) => "source" in item && item.source === "local_path")
+      ? yield* callerRoot(callerId)
+      : undefined;
+  for (const item of inputs) {
+    if ("id" in item) {
+      staged.push(item);
+      continue;
+    }
+    let source;
+    if (item.source === "local_path") {
+      if (!callerId) return yield* invalid("Local files require a calling thread.");
+      source = yield* fileSource(item.path, workspace, item.mimeType);
+    } else {
+      const found = yield* findAttachment(item);
+      source = yield* originalSource(found.entry, found.workspaceRoot);
+    }
+    const { mimeType, sizeBytes } = source;
+    const type = isProviderSendTurnSupportedImageMimeType(mimeType)
+      ? ("image" as const)
+      : ("file" as const);
+    const upload = { type, name: item.name ?? source.name, mimeType, sizeBytes };
+    if (!isUpload(upload))
+      return yield* invalid(
+        "Invalid attachment name, MIME type or size. Images must be 1 byte to 10 MiB and files 1 byte to 50 MiB.",
+      );
+    const issued = yield* Upload.issueAttachmentUploadUrl(upload).pipe(
+      Effect.mapError(unavailable),
+    );
+    yield* Effect.addFinalizer(() => Upload.deletePendingAttachment(issued.attachmentId));
+    const claims = yield* Upload.validateAttachmentUploadToken(
+      issued.relativeUrl.slice(Upload.ATTACHMENT_UPLOAD_ROUTE_PREFIX.length + 1),
+    );
+    if (!claims) return yield* unavailable();
+    const result = yield* Upload.storeAttachmentUpload(claims, yield* source.read);
+    if (!result.ok) return yield* invalid(result.detail);
+    staged.push({ ...upload, id: issued.attachmentId });
+  }
+  return staged;
+});
+
+const exportAttachment = Effect.fn("mcp.exportAttachment")(function* (
+  input: Tool.Parameters<typeof AttachmentToolkit.tools.cocode_thread_attachment_export>,
+) {
+  const { limits, scope, projection } = yield* readThread();
+  if (
+    limits.interactionMode === "plan" ||
+    limits.runtimeMode === "approval-required" ||
+    scope.client?.access === "read-only"
+  )
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Your current mode does not allow workspace exports.",
+    });
+  const workspaceRoot = yield* callerRoot(projection.thread.id);
+  if (!workspaceRoot) return yield* invalid("A workspace is required to export attachments.");
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const paths = yield* WorkspacePaths.WorkspacePaths;
+  const unsafe = invalid(
+    "Choose a relative destination inside the workspace outside .git and server state.",
+  );
+  if (
+    input.destinationPath
+      .split(/[\\/]/)
+      .some((part) => part === ".." || part.toLowerCase() === ".git")
+  )
+    return yield* unsafe;
+  const resolved = yield* paths
+    .resolveRelativePathWithinRoot({ workspaceRoot, relativePath: input.destinationPath })
+    .pipe(Effect.mapError(() => unsafe));
+  const root = yield* fs.realPath(workspaceRoot).pipe(Effect.mapError(() => unsafe));
+  const internal = yield* makeIsServerInternalPath;
+  const { entry, workspaceRoot: sourceRoot } = yield* findAttachment(input);
+  const source = yield* originalSource(entry, sourceRoot);
+  if (yield* internal(root)) return yield* unsafe;
+  const inspect = Effect.fn("mcp.inspectExportPath")(function* (file: string) {
+    if (yield* internal(file)) return yield* unsafe;
+    return yield* fs
+      .lstat(file)
+      .pipe(
+        Effect.catch((error) =>
+          error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(unsafe),
+        ),
+      );
+  });
+  const segments = resolved.relativePath.split("/");
+  const name = segments.pop();
+  if (!name) return yield* unsafe;
+  let parent = root;
+  for (const segment of segments) {
+    const next = path.join(parent, segment);
+    const info = yield* inspect(next);
+    if (info === null) yield* fs.makeDirectory(next).pipe(Effect.mapError(() => unsafe));
+    else if (info.type !== "Directory") return yield* unsafe;
+    parent = yield* fs.realPath(next).pipe(Effect.mapError(() => unsafe));
+    if (!isWithinRoot(path, parent, root) || (yield* internal(parent))) return yield* unsafe;
+  }
+  const dest = path.join(parent, name);
+  const existing = yield* inspect(dest);
+  if (existing && existing.type !== "File") return yield* unsafe;
+  const exists = invalid("Destination file already exists. Pass overwrite: true to replace it.");
+  if (existing && !input.overwrite) return yield* exists;
+  const bytes = yield* source.read;
+  if ((yield* fs.realPath(parent).pipe(Effect.mapError(() => unsafe))) !== parent)
+    return yield* unsafe;
+  const part = dest + "." + (yield* (yield* SecureRandom.SecureRandom).uuidV4()) + ".part";
+  yield* fs.writeFile(part, bytes, { flag: "wx" }).pipe(
+    Effect.andThen(input.overwrite ? fs.rename(part, dest) : fs.link(part, dest)),
+    Effect.mapError((error) => (error.reason._tag === "AlreadyExists" ? exists : unavailable())),
+    Effect.ensuring(fs.remove(part, { force: true }).pipe(Effect.ignore)),
+  );
+  return {
+    path: resolved.absolutePath,
+    relativePath: resolved.relativePath,
+    sizeBytes: bytes.byteLength,
+    mimeType: source.mimeType,
+    key: entry.key,
+    threadId: entry.threadId,
+  };
+});
+
+const removeAttachments = Effect.fn("mcp.removeAttachments")(function* (
+  input: Tool.Parameters<typeof AttachmentToolkit.tools.cocode_thread_attachments_remove>,
+) {
+  const { projection } = yield* readThread(input.threadId);
+  const threadId = projection.thread.id;
+  const attachments = yield* ThreadAttachments.ThreadAttachments;
+  const orchestrator = yield* Effect.serviceOption(Orchestrator.OrchestratorV2);
+  if (Option.isNone(orchestrator)) return yield* unavailable();
+  const refused: Array<{
+    key: ThreadAttachmentKey;
+    reason: "user-disk-file" | "agent-running" | "message-not-sent";
+  }> = [];
+  let keys: StoredThreadAttachmentKey[] = [];
+  for (const key of new Set(input.keys)) {
+    if (!isStoredKey(key)) refused.push({ key, reason: "user-disk-file" });
+    else if (
+      yield* attachments
+        .findThreadAttachment({ threadId, scope: "thread", key })
+        .pipe(Effect.mapError(unavailable))
+    )
+      keys.push(key);
+  }
+  while (keys.length) {
+    const [first, ...rest] = keys;
+    if (first === undefined) break;
+    const result = yield* orchestrator.value
+      .dispatch({
+        type: "thread.attachments.remove",
+        threadId,
+        keys: [first, ...rest],
+        commandId: yield* newCommandId(),
+      })
+      .pipe(Effect.result);
+    if (result._tag === "Success") {
+      return { threadId, removed: result.success.storedEvents.length ? keys : [], refused };
+    }
+    const error = result.failure;
+    if (
+      error._tag !== "OrchestratorAttachmentInUseError" ||
+      !keys.some((key) => error.keys.includes(key))
+    )
+      return yield* dispatchFailure(error);
+    for (const key of error.keys) refused.push({ key, reason: error.reason });
+    keys = keys.filter((key) => !error.keys.includes(key));
+  }
+  return { threadId, removed: [], refused };
+});
+
 export const layer = McpToolAccess.toLayer(
   AttachmentToolkit,
   Effect.gen(function* () {
@@ -251,153 +557,164 @@ export const layer = McpToolAccess.toLayer(
           };
         }),
       ),
+      cocode_thread_attach: McpToolAccess.actsAsCaller((input) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { projection, scope } = yield* readThread();
+            const threadId = projection.thread.id;
+            const owner = McpInvocationContext.pendingUploadOwner(scope);
+            for (const item of input.attachments) {
+              if (
+                "id" in item &&
+                (!Claims.attachmentIsPendingUpload(item) || !uploadOwners.owns(item.id, owner))
+              )
+                return yield* invalid("Only pending uploads owned by this caller may be attached.");
+            }
+            const attachments = yield* stageMcpAttachmentInputs(input.attachments, threadId).pipe(
+              Effect.provideService(AssetSigner.AssetSigner, assetSigner),
+            );
+            const claimed = yield* Claims.claimAttachments({
+              threadId,
+              attachments,
+              foreignIds: [],
+            }).pipe(Effect.mapError((error) => invalid(error.message)));
+            const publishedAttachments = claimed.attachments.map(
+              ({ id, type, name, mimeType, sizeBytes }) => ({
+                id,
+                type: type === "image" ? ("image" as const) : ("file" as const),
+                name,
+                mimeType,
+                sizeBytes,
+              }),
+            );
+            const output = {
+              threadId,
+              publishedAttachments,
+              ...(input.caption ? { caption: input.caption } : {}),
+            };
+            const compact = compactDynamicToolOutput(output, THREAD_ATTACH_TOOL_NAME);
+            if (!compact?.publishedAttachments || compact.caption !== output.caption) {
+              yield* Claims.releaseClaimedAttachments(claimed.claimedPaths);
+              return yield* invalid(
+                "Attachment metadata is too large. Shorten the names or caption, or attach fewer files.",
+              );
+            }
+            for (const item of input.attachments)
+              if ("id" in item) {
+                yield* Upload.deletePendingAttachment(item.id);
+                yield* uploadOwners.forget(item.id);
+              }
+            return output;
+          }),
+        ),
+      ),
+      cocode_thread_attachment_export: McpToolAccess.actsAsCaller(exportAttachment),
+      cocode_thread_attachments_remove: McpToolAccess.writesThreads(
+        (input) => [input.threadId],
+        removeAttachments,
+      ),
       cocode_thread_send_attachments: McpToolAccess.writesThreads(
         (input) => [input.threadId],
         (input) =>
-          Effect.gen(function* () {
-            const { caller, projection, scope } = yield* readThread(
-              input.threadId,
-              ["messages"],
-              input.attachments.every(Claims.attachmentIsPendingUpload)
-                ? { messageIds: [] }
-                : undefined,
-            );
-            yield* assertSendableThread(projection.thread, caller?.id);
-            if (projection.thread.archivedAt !== null)
-              return yield* new OrchestratorMcpFailure({
-                code: "invalid_request",
-                message: "Unarchive the target thread before sending attachments.",
-              });
-            const attachments = yield* resolveAttachmentReferences(
-              input.attachments,
-              projection.messages.flatMap((message) => message.attachments),
-            );
-            const { commandId, messageId } = yield* attachmentSendIds(
-              scope,
-              projection.thread.id,
-              input,
-            );
-            const result = yield* sendToThread({
-              retryable: input.clientRequestId !== undefined,
-              projectId: projection.thread.projectId,
-              threadId: projection.thread.id,
-              commandId,
-              messageId,
-              ...(caller === undefined ? {} : { senderThreadId: caller.id }),
-              // A linked environment's agent has no thread here; the link names it.
-              ...(caller === undefined && scope.client?.senderThread !== undefined
-                ? { linkedSender: scope.client.senderThread }
-                : {}),
-              text: input.message ?? "",
-              attachments,
-              mode: "auto",
-              createdBy: "agent",
-              creationSource: "mcp",
-            }).pipe(
-              Effect.mapError((error) => {
-                switch (error._tag) {
-                  case "AttachmentSendConflictError":
-                    return new OrchestratorMcpFailure({
-                      code: "invalid_request",
-                      message: error.message,
-                    });
-                  case "AttachmentClaimError":
-                    return new OrchestratorMcpFailure({
-                      code: "orchestration_error",
-                      message: error.message,
-                    });
-                  default:
-                    return isThreadManagementError(error)
-                      ? threadManagementFailure(error)
-                      : dispatchFailure(error);
-                }
-              }),
-            );
-            return {
-              threadId: projection.thread.id,
-              messageId,
-              runId: result.run.id,
-              status: result.run.status,
-            };
-          }),
+          Effect.scoped(
+            Effect.gen(function* () {
+              const { caller, projection, scope, threads } = yield* readThread(
+                input.threadId,
+                ["messages"],
+                input.attachments.every(
+                  (item) => !("id" in item) || Claims.attachmentIsPendingUpload(item),
+                )
+                  ? { messageIds: [] }
+                  : undefined,
+              );
+              yield* assertSendableThread(projection.thread, caller?.id);
+              if (projection.thread.archivedAt !== null)
+                return yield* new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: "Unarchive the target thread before sending attachments.",
+                });
+              const { commandId, messageId } = yield* attachmentSendIds(
+                scope,
+                projection.thread.id,
+                input,
+              );
+              const accepted =
+                input.clientRequestId !== undefined &&
+                (yield* threads.hasAcceptedReceipt(commandId));
+              const staged = accepted
+                ? []
+                : yield* stageMcpAttachmentInputs(input.attachments, caller?.id).pipe(
+                    Effect.provideService(AssetSigner.AssetSigner, assetSigner),
+                  );
+              const attachments = yield* resolveAttachmentReferences(
+                staged,
+                projection.messages.flatMap((message) => message.attachments),
+              );
+              const result = yield* sendToThread({
+                retryable: input.clientRequestId !== undefined,
+                projectId: projection.thread.projectId,
+                threadId: projection.thread.id,
+                commandId,
+                messageId,
+                ...(caller === undefined ? {} : { senderThreadId: caller.id }),
+                // A linked environment's agent has no thread here; the link names it.
+                ...(caller === undefined && scope.client?.senderThread !== undefined
+                  ? { linkedSender: scope.client.senderThread }
+                  : {}),
+                text: input.message ?? "",
+                attachments,
+                mode: "auto",
+                createdBy: "agent",
+                creationSource: "mcp",
+              }).pipe(
+                Effect.mapError((error) => {
+                  switch (error._tag) {
+                    case "AttachmentSendConflictError":
+                      return new OrchestratorMcpFailure({
+                        code: "invalid_request",
+                        message: error.message,
+                      });
+                    case "AttachmentClaimError":
+                      return new OrchestratorMcpFailure({
+                        code: "orchestration_error",
+                        message: error.message,
+                      });
+                    default:
+                      return isThreadManagementError(error)
+                        ? threadManagementFailure(error)
+                        : dispatchFailure(error);
+                  }
+                }),
+              );
+              return {
+                threadId: projection.thread.id,
+                messageId,
+                runId: result.run.id,
+                status: result.run.status,
+              };
+            }),
+          ),
       ),
     };
   }),
 );
 
 const MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024;
-const invalid = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
-const internalFile = () =>
-  invalid("This attachment points to a server-internal file and cannot be read.");
-const missingFile = () => invalid("The attachment file is no longer on disk.");
-
-const originalImage = Effect.fn("mcp.originalImage")(function* (
-  entry: ThreadAttachmentEntry,
-  workspaceRoot: string | null,
-) {
-  const { asset } = entry;
-  if (asset._tag === "tool-output-image") {
-    const orchestrator = yield* Effect.serviceOption(Orchestrator.OrchestratorV2);
-    if (Option.isNone(orchestrator)) return yield* unavailable();
-    const item = yield* orchestrator.value.getTurnItem(asset).pipe(Effect.mapError(unavailable));
-    const image =
-      item?.type === "dynamic_tool" ? toolOutputImages(item.output)[asset.index] : undefined;
-    return image?.data === undefined
-      ? null
-      : { bytes: Buffer.from(image.data, "base64"), mimeType: image.mimeType };
-  }
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  let filePath: string | null;
-  if (asset._tag === "attachment") {
-    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
-    filePath = resolveAttachmentPathById({ attachmentsDir, attachmentId: asset.attachmentId });
-  } else if (asset._tag === "media-file") {
-    const expanded = expandHomePath(asset.path, yield* HostProcess.HomeDirectory);
-    if (!path.isAbsolute(expanded) && !workspaceRoot) return null;
-    const requested = path.resolve(workspaceRoot ?? "", expanded);
-    const outsideWorkspace = (candidate: string) =>
-      !workspaceRoot || !isWithinRoot(path, candidate, path.resolve(workspaceRoot));
-    if ((isNetworkPath(expanded) || isNetworkPath(requested)) && outsideWorkspace(requested))
-      return yield* invalid("Cannot read a network path outside the workspace.");
-    const internal = yield* makeIsServerInternalPath;
-    if (yield* internal(requested)) return yield* internalFile();
-    filePath = yield* fs
-      .realPath(requested)
-      .pipe(
-        Effect.catch((error) =>
-          error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(unavailable()),
-        ),
-      );
-    if (filePath !== null) {
-      if (yield* internal(filePath)) return yield* internalFile();
-      if (isNetworkPath(filePath) && outsideWorkspace(filePath))
-        return yield* invalid("Cannot read a network path outside the workspace.");
-    }
-  } else return yield* invalid("Unsupported image source.");
-  if (filePath === null) return null;
-  const mimeType =
-    asset._tag === "attachment"
-      ? entry.mimeType
-      : hostPreviewMimeTypeFromExtension(path.extname(filePath));
-  if (!mimeType?.startsWith("image/"))
-    return yield* invalid("The attachment is not a supported image.");
-  const bytes = yield* fs
-    .readFile(filePath)
-    .pipe(
-      Effect.catch((error) =>
-        error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(unavailable()),
-      ),
-    );
-  return bytes === null ? null : { mimeType, bytes };
-});
-
 const inlineImage = Effect.fn("mcp.inlineImage")(function* (
   entry: ThreadAttachmentEntry,
   workspaceRoot: string | null,
 ) {
-  const original = yield* originalImage(entry, workspaceRoot);
+  const original = yield* Effect.gen(function* () {
+    const source = yield* originalSource(entry, workspaceRoot);
+    if (!source.mimeType.startsWith("image/"))
+      return yield* invalid("The attachment is not a supported image.");
+    return { mimeType: source.mimeType, bytes: yield* source.read };
+  }).pipe(
+    Effect.catchIf(
+      (error) => error === missing,
+      () => Effect.succeed(null),
+    ),
+  );
   let image = original;
   const fallback = original === null || original.bytes.byteLength > MAX_INLINE_IMAGE_BYTES;
   if (fallback) {
@@ -447,10 +764,13 @@ const documentContents = Effect.fn("mcp.documentContents")(function* (
     entry.asset._tag === "attachment"
       ? resolveAttachmentPathById({ attachmentsDir, attachmentId: entry.asset.attachmentId })
       : null;
-  if (!filePath) return yield* missingFile();
+  if (!filePath) return yield* missing;
+  const internal = yield* makeIsServerInternalPath;
+  if (yield* internal(filePath)) return yield* internalFile();
   if (hasVersionedText(attachmentFileExtension(filePath))) {
     const sidecar = yield* (yield* DocumentText.DocumentText).ensure(filePath);
     if (!sidecar) return yield* invalid("Could not extract text from this document.");
+    if (yield* internal(sidecar)) return yield* internalFile();
     return {
       contents: yield* fs.readFileString(sidecar).pipe(Effect.mapError(unavailable)),
       textSource: "extracted" as const,
@@ -460,9 +780,7 @@ const documentContents = Effect.fn("mcp.documentContents")(function* (
     fs.open(filePath).pipe(
       Effect.flatMap((file) => file.readAlloc(2 * 1024 * 1024)),
       Effect.map(Option.getOrUndefined),
-      Effect.mapError((error) =>
-        error.reason._tag === "NotFound" ? missingFile() : unavailable(),
-      ),
+      Effect.mapError((error) => (error.reason._tag === "NotFound" ? missing : unavailable())),
     ),
   );
   if (bytes?.includes(0)) return yield* invalid("This binary file cannot be read as text.");
@@ -472,17 +790,7 @@ const documentContents = Effect.fn("mcp.documentContents")(function* (
 export const layerRead = McpToolAccess.toLayer(AttachmentReadToolkit, {
   cocode_thread_attachment_read: McpToolAccess.readsHistory((input) =>
     Effect.gen(function* () {
-      const { projection } = yield* readThread(input.threadId);
-      const attachments = yield* ThreadAttachments.ThreadAttachments;
-      const found = yield* attachments
-        .findThreadAttachment({
-          threadId: projection.thread.id,
-          scope: input.scope ?? "tree",
-          key: input.key,
-        })
-        .pipe(Effect.mapError(unavailable));
-      if (!found) return yield* invalid("Attachment not found in this thread.");
-      const { entry, workspaceRoot } = found;
+      const { entry, workspaceRoot } = yield* findAttachment(input);
       const { key, name, kind, mimeType, sizeBytes, threadId, createdAt } = entry;
       const metadata = {
         key,

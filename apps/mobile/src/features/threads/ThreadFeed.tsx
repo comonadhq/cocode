@@ -2625,6 +2625,24 @@ function renderFeedEntry(
     return <HomeWidgetCard environmentId={props.environmentId} widgetId={entry.widgetId} />;
   }
 
+  if (entry.type === "published-attachments") {
+    return (
+      <View className="mb-1 gap-2 px-1">
+        {entry.caption ? (
+          <Text selectable className="text-base text-foreground">
+            {entry.caption}
+          </Text>
+        ) : null}
+        <MessageAttachmentList
+          attachments={entry.attachments}
+          environmentId={props.environmentId}
+          onPressPreview={props.onPressPreview}
+          onPlaybackStart={props.onPlaybackStart}
+        />
+        <DeletedAttachments removed={entry.removedAttachments} />
+      </View>
+    );
+  }
   if (entry.type === "sent-message") {
     return (
       <View className="mb-1 px-1">
@@ -4516,7 +4534,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const removedAttachments = useMemo(
     () =>
       props.feed.flatMap((entry) =>
-        entry.type === "message" ? (entry.message.removedAttachments ?? []) : [],
+        entry.type === "message"
+          ? (entry.message.removedAttachments ?? [])
+          : entry.type === "published-attachments"
+            ? (entry.removedAttachments ?? [])
+            : [],
       ),
     [props.feed],
   );
@@ -5972,6 +5994,11 @@ function MessageImageGalleryScope(props: {
           ...messageImageGallery(entry.message, { environmentId, threadId, workspaceRoot }),
           ...composerImageGallery(entry.pendingMessage?.attachments ?? [], environmentId),
         ]
-      : [];
+      : entry.type === "published-attachments"
+        ? messageImageGallery(
+            { text: "", attachments: entry.attachments },
+            { environmentId, threadId, workspaceRoot },
+          )
+        : [];
   return <FilePreviewGallery value={images}>{props.children}</FilePreviewGallery>;
 }

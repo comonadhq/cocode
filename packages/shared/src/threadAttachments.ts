@@ -29,6 +29,8 @@ import {
   savedScreenshotName,
   savedScreenshotPath,
   screenshotFileOf,
+  THREAD_ATTACH_TOOL_NAME,
+  publishedAttachmentsFromToolItem,
   toolOutputImages,
 } from "./toolOutput.ts";
 
@@ -110,6 +112,7 @@ function toolFiles(item: ToolRecord): ReadonlyArray<StoredAttachment> {
           ],
   );
   return [
+    ...chatFiles(publishedAttachmentsFromToolItem(item)?.attachments, "agent"),
     ...images,
     ...(screenshotPath === undefined || images.length > 0
       ? []
@@ -158,6 +161,8 @@ function toolFiles(item: ToolRecord): ReadonlyArray<StoredAttachment> {
 export function attachmentKindFromToolName(toolName: string | null): ThreadAttachmentKind | null {
   if (toolName === null || toolName === OPENCODE_CODE_MODE_TOOL_NAME) return null;
   switch (resolveCoCodeMcpToolId(toolName)) {
+    case THREAD_ATTACH_TOOL_NAME:
+      return null;
     case HTML_RENDER_TOOL_NAME:
       return "page";
     case "preview_recording_stop":
