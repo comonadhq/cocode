@@ -70,7 +70,9 @@ const mocks = vi.hoisted(() => ({
   setExtensionEnabled: vi.fn(async () => undefined),
   triggerExtensionAction: vi.fn(async () => ({ outcome: "clicked" as const })),
   openExtensionOptions: vi.fn(async () => undefined),
-  onExtensionStateChange: vi.fn(() => () => undefined),
+  onExtensionStateChange: vi.fn(
+    (_listener: (event: Record<string, unknown>) => void) => () => undefined,
+  ),
 }));
 
 const STUB_BROWSER_DEFAULTS = {
@@ -440,6 +442,28 @@ describe("PreviewView", () => {
       hostPermissions: [],
       enabled: true,
     };
+    const stateListener: { current: ((event: Record<string, unknown>) => void) | null } = {
+      current: null,
+    };
+    mocks.onExtensionStateChange.mockImplementation((listener) => {
+      stateListener.current = listener;
+      return () => {
+        stateListener.current = null;
+      };
+    });
+    mocks.listExtensionActions.mockResolvedValue({
+      suspended: false,
+      nativeMessagingEnabled: false,
+      actions: [
+        {
+          extensionId: extId,
+          title: "1Password",
+          badgeText: "3",
+          enabled: true,
+          hasPopup: true,
+        },
+      ],
+    });
     mocks.listExtensions.mockResolvedValue({
       extensions: [extension],
       suspended: false,
@@ -458,6 +482,33 @@ describe("PreviewView", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Pin 1Password" }));
     await expect.element(page.getByRole("button", { name: "1Password" }).first()).toBeVisible();
+    await expect.element(page.getByText("3").first()).toBeVisible();
+
+    // Emitting a global update without tab overrides must refresh and keep tab-specific badge "3".
+    stateListener.current?.({
+      environmentId: TEST_THREAD_REF.environmentId,
+      profileId: DEFAULT_BROWSER_PROFILE_ID,
+      suspended: false,
+      nativeMessagingEnabled: false,
+      activePopupId: null,
+      actions: [
+        {
+          extensionId: extId,
+          title: "1Password",
+          badgeText: "",
+          enabled: true,
+          hasPopup: true,
+        },
+      ],
+    });
+    await vi.waitFor(() =>
+      expect(mocks.listExtensionActions).toHaveBeenLastCalledWith({
+        environmentId: TEST_THREAD_REF.environmentId,
+        profileId: DEFAULT_BROWSER_PROFILE_ID,
+        tabId: TEST_RUNTIME_TAB_ID,
+      }),
+    );
+    await expect.element(page.getByText("3").first()).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Hard Stop all" }));
     expect(mocks.setExtensionsSuspended).toHaveBeenCalledWith({

@@ -238,10 +238,12 @@ export function PreviewExtensionsControl(props: PreviewExtensionsControlProps) {
               actions: [] as ReadonlyArray<BrowserExtensionRuntimeAction>,
             }),
       ]);
+      if (!Array.isArray(list?.extensions)) return;
+      const actions = Array.isArray(actionSnapshot?.actions) ? actionSnapshot.actions : [];
       setDesktopState({
         key,
         list,
-        actions: new Map(actionSnapshot.actions.map((action) => [action.extensionId, action])),
+        actions: new Map(actions.map((action) => [action.extensionId, action])),
       });
     } catch {
       // Leave the previous snapshot in place if a background refresh races shutdown.
@@ -252,9 +254,9 @@ export function PreviewExtensionsControl(props: PreviewExtensionsControlProps) {
   useEffect(() => {
     if (desktopProfileKey === null || previewBridge === null) return;
     let cancelled = false;
+    let actionRefreshSeq = 0;
     const bridge = previewBridge;
-    void Promise.all([
-      bridge.listExtensions({ environmentId, profileId: activeProfileId }),
+    const readActions = () =>
       typeof bridge.listExtensionActions === "function"
         ? bridge.listExtensionActions({
             environmentId,
@@ -265,21 +267,67 @@ export function PreviewExtensionsControl(props: PreviewExtensionsControlProps) {
             suspended: false,
             nativeMessagingEnabled: false,
             actions: [] as ReadonlyArray<BrowserExtensionRuntimeAction>,
-          }),
+          });
+
+    const initialSeq = ++actionRefreshSeq;
+    void Promise.all([
+      bridge.listExtensions({ environmentId, profileId: activeProfileId }),
+      readActions(),
     ])
       .then(([list, actionSnapshot]) => {
-        if (cancelled) return;
-        setDesktopState({
+        if (cancelled || !Array.isArray(list?.extensions)) return;
+        const actions = Array.isArray(actionSnapshot?.actions) ? actionSnapshot.actions : [];
+        setDesktopState((current) => ({
           key: desktopProfileKey,
           list,
-          actions: new Map(actionSnapshot.actions.map((action) => [action.extensionId, action])),
-        });
+          actions:
+            initialSeq === actionRefreshSeq || current?.key !== desktopProfileKey
+              ? new Map(actions.map((action) => [action.extensionId, action]))
+              : current.actions,
+        }));
       })
       .catch(() => undefined);
     const unsubscribe =
       typeof bridge.onExtensionStateChange === "function"
         ? bridge.onExtensionStateChange((event: DesktopPreviewExtensionStateChangeEvent) => {
-            if (event.environmentId !== environmentId || event.profileId !== activeProfileId) {
+            if (
+              !event ||
+              event.environmentId !== environmentId ||
+              event.profileId !== activeProfileId
+            ) {
+              return;
+            }
+            const eventActions = Array.isArray(event.actions) ? event.actions : [];
+            if (runtimeTabId !== null && typeof bridge.listExtensionActions === "function") {
+              setDesktopState((current) => ({
+                key: desktopProfileKey,
+                list: {
+                  ...(current?.key === desktopProfileKey ? current.list : EMPTY_LIST),
+                  suspended: event.suspended,
+                  nativeMessagingEnabled: event.nativeMessagingEnabled,
+                },
+                actions:
+                  current?.key === desktopProfileKey
+                    ? current.actions
+                    : new Map(eventActions.map((action) => [action.extensionId, action])),
+              }));
+              const refreshSeq = ++actionRefreshSeq;
+              void readActions()
+                .then((actionSnapshot) => {
+                  if (cancelled || refreshSeq !== actionRefreshSeq) return;
+                  if (!Array.isArray(actionSnapshot?.actions)) return;
+                  const actions = actionSnapshot.actions;
+                  setDesktopState((current) => ({
+                    key: desktopProfileKey,
+                    list: {
+                      ...(current?.key === desktopProfileKey ? current.list : EMPTY_LIST),
+                      suspended: actionSnapshot.suspended,
+                      nativeMessagingEnabled: actionSnapshot.nativeMessagingEnabled,
+                    },
+                    actions: new Map(actions.map((action) => [action.extensionId, action])),
+                  }));
+                })
+                .catch(() => undefined);
               return;
             }
             setDesktopState((current) => ({
@@ -289,13 +337,13 @@ export function PreviewExtensionsControl(props: PreviewExtensionsControlProps) {
                 suspended: event.suspended,
                 nativeMessagingEnabled: event.nativeMessagingEnabled,
               },
-              actions: new Map(event.actions.map((action) => [action.extensionId, action])),
+              actions: new Map(eventActions.map((action) => [action.extensionId, action])),
             }));
           })
         : undefined;
     return () => {
       cancelled = true;
-      unsubscribe?.();
+      if (typeof unsubscribe === "function") unsubscribe();
     };
   }, [activeProfileId, desktopProfileKey, environmentId, runtimeTabId]);
 
