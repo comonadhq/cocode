@@ -136,7 +136,7 @@ function FilterChip({
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      className="min-h-[44px] justify-center"
+      className="min-h-[44px] min-w-[44px] items-center justify-center"
     >
       <View
         className={
