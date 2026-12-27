@@ -263,11 +263,14 @@ describe("ServerBrowserContexts", () => {
         ignoreDefaultArgs: ["--enable-automation", "--disable-extensions"],
         args: expect.arrayContaining([
           "--headless=new",
+          "--enable-unsafe-extension-debugging",
           "--disable-extensions-except=/test/ext/a,/test/ext/b",
           "--load-extension=/test/ext/a,/test/ext/b",
         ]),
       }),
     );
+    const launchArgs = (launches.persistent.mock.calls.at(-1)?.[1]?.args ?? []) as string[];
+    expect(launchArgs.some((arg) => arg.startsWith("--remote-debugging-port"))).toBe(false);
 
     await pool.contextFor("work", "agent");
     await pool.contextFor("incognito");

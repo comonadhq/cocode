@@ -21,6 +21,7 @@ import {
   type BrowserExtensionUpdateResult,
   type InstalledBrowserExtension,
   type StagedBrowserExtension,
+  normalizeExtensionRelativePath,
 } from "@cocode/contracts/browserExtension";
 import {
   BrowserProfile,
@@ -138,7 +139,17 @@ import {
   ServerBrowserContexts,
 } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
+import {
+  ServerExtensionPopups,
+  parseVerifiedExtensionPageUrl,
+  type ServerExtensionPopupOutput,
+  type ServerExtensionPopupViewer,
+} from "./ServerExtensionPopups.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
+
+export type ServerBrowserExtensionPopupOutput = ServerExtensionPopupOutput;
+export type ServerBrowserExtensionPopupViewer = ServerExtensionPopupViewer;
+const isBrowserExtensionError = Schema.is(BrowserExtensionError);
 import { rawAsset } from "../rawAsset.ts";
 
 type ServerBrowserContextsLike = Pick<
@@ -415,6 +426,15 @@ export class ServerBrowser extends Context.Service<
       input: BrowserExtensionOpenOptionsInput,
     ) => Effect.Effect<void, BrowserExtensionError>;
 
+    readonly attachExtensionPopupViewer: (input: {
+      readonly threadId: string;
+      readonly tabId: string;
+      readonly popupId: string;
+      readonly maxWidth: number;
+      readonly maxHeight: number;
+      readonly quality: number;
+    }) => Effect.Effect<ServerBrowserExtensionPopupViewer, BrowserExtensionError, Scope.Scope>;
+
     readonly uninstallExtension: (
       input: BrowserExtensionUninstallInput,
     ) => Effect.Effect<void, BrowserExtensionError>;
@@ -529,6 +549,7 @@ interface ServerTab {
   readonly onFileChooser: (chooser: FileChooser) => void;
 
   readonly isolatedContext: boolean;
+  readonly isExtensionPage: boolean;
 
   readonly desktop: { readonly close: () => Promise<void> } | null;
   readonly desktopMissed: boolean;
@@ -735,6 +756,11 @@ const make = Effect.gen(function* () {
     },
   });
 
+  const extensionPopups = new ServerExtensionPopups();
+  const knownPages = new WeakSet<Page>();
+  const isExtensionTab = (tab: ServerTab): boolean =>
+    tab.isExtensionPage || tab.page.url().startsWith("chrome-extension://");
+
   const tabs = new Map<string, ServerTab>();
   const pendingTabs = new Map<
     string,
@@ -744,7 +770,12 @@ const make = Effect.gen(function* () {
   const closedPendingTabs = new Set<string>();
   const adoptedPages = new Map<
     string,
-    { readonly page: Page; readonly openerTabId: string; readonly desktopMissed: boolean }
+    {
+      readonly page: Page;
+      readonly openerTabId: string;
+      readonly desktopMissed: boolean;
+      readonly isExtensionPage?: boolean;
+    }
   >();
   const closedSessions = new Set<string>();
   let hostConnectionId: string | null = null;
@@ -762,6 +793,11 @@ const make = Effect.gen(function* () {
           .enabledExtensionDirs(profileId, profileId)
           .pipe(Effect.map((dirs) => dirs.map((entry) => entry.directory))),
       ),
+    onPersistentContextCreated: (profileId, context) => {
+      context.on("page", (page) => {
+        void adoptExtensionCreatedPage(profileId, page);
+      });
+    },
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
     // An agent scope keeps Chrome out of the server's memory protection and OOM score.
     launcher: async (executable) => {
@@ -1279,6 +1315,7 @@ const make = Effect.gen(function* () {
     if (tabs.get(key) !== tab) return;
     tabs.delete(key);
     tab.closing = true;
+    void extensionPopups.closeForTab(tab.threadId, tab.tabId);
     tab.onViewerActive?.();
     clearAbortedNavigation(tab);
     // A desktop page outlives the connection unless its session closed with it.
@@ -1403,6 +1440,7 @@ const make = Effect.gen(function* () {
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
     const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
+    knownPages.add(page);
     if (!desktop) opened.push(() => page.close());
     if (!desktop) await contextsProvider.grantPreviewPermissions(context, page);
     const cdp = await context.newCDPSession(page);
@@ -1440,6 +1478,8 @@ const make = Effect.gen(function* () {
           .catch(Function.constVoid);
       },
       isolatedContext,
+      isExtensionPage:
+        adopted?.isExtensionPage === true || page.url().startsWith("chrome-extension://"),
       desktop: desktop === null ? null : { close: desktop.close },
       desktopMissed: adopted?.desktopMissed ?? (desktopChannel.available && desktop === null),
       profileId: snapshot.profileId,
@@ -2042,6 +2082,7 @@ const make = Effect.gen(function* () {
   };
 
   const adoptPopup = async (opener: ServerTab, popup: Page) => {
+    knownPages.add(popup);
     if (opener.closing) {
       await popup.close().catch(Function.constVoid);
       return;
@@ -2077,6 +2118,67 @@ const make = Effect.gen(function* () {
         await popup.close().catch(Function.constVoid);
       },
     );
+  };
+
+  const adoptExtensionCreatedPage = async (profileId: string, page: Page) => {
+    // Pages opened by createTab, adoptPopup, or openExtensionOptions are already tracked.
+    if (knownPages.has(page)) return;
+    knownPages.add(page);
+    try {
+      if (page.url() === "about:blank" || page.url() === "") {
+        await page
+          .waitForLoadState("domcontentloaded", { timeout: 1_500 })
+          .catch(Function.constVoid);
+      }
+      if (page.isClosed()) return;
+      const rawUrl = page.url();
+      const enabledDirs = await runPromise(
+        extensionStore.enabledExtensionDirs(profileId, profileId),
+      );
+      const allowedIds = new Set(enabledDirs.map((entry) => entry.extensionId));
+      const verified = parseVerifiedExtensionPageUrl(rawUrl, allowedIds);
+      const isWebUrl = /^https?:/i.test(rawUrl);
+      if (verified === null && !isWebUrl) {
+        await page.close().catch(Function.constVoid);
+        return;
+      }
+      if (serverAtTabLimit()) {
+        await page.close().catch(Function.constVoid);
+        return;
+      }
+      const hostTab = [...tabs.values()]
+        .filter(
+          (candidate) =>
+            !candidate.closing &&
+            !candidate.desktop &&
+            !candidate.isolatedContext &&
+            (candidate.profileId ?? DEFAULT_BROWSER_PROFILE_ID) === profileId,
+        )
+        .toSorted((left, right) => right.usedAt - left.usedAt)[0];
+      if (hostTab === undefined) {
+        await page.close().catch(Function.constVoid);
+        return;
+      }
+      await runPromise(
+        openTab({
+          threadId: hostTab.threadId,
+          ...(isWebUrl ? { url: rawUrl } : {}),
+          runtime: "server",
+          profileId,
+          colorScheme: hostTab.colorScheme,
+          openerTabId: hostTab.tabId,
+          beforePublish: (snapshot) =>
+            adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
+              page,
+              openerTabId: hostTab.tabId,
+              desktopMissed: hostTab.desktopMissed,
+              isExtensionPage: verified !== null,
+            }),
+        }),
+      );
+    } catch {
+      await page.close().catch(Function.constVoid);
+    }
   };
 
   const ensureTab = (snapshot: PreviewSessionSnapshot): Promise<ServerTab> => {
@@ -2274,7 +2376,9 @@ const make = Effect.gen(function* () {
   };
 
   const latestThreadTab = (threadId: string, agentSessionId?: string) => {
-    const threadTabs = [...tabs.values()].filter((tab) => tab.threadId === threadId);
+    const threadTabs = [...tabs.values()].filter(
+      (tab) => tab.threadId === threadId && !isExtensionTab(tab),
+    );
     return (
       threadTabs
         .filter((tab) => tab.control.agentId === agentSessionId)
@@ -2600,7 +2704,12 @@ const make = Effect.gen(function* () {
       viewportSetting: tab.setting,
       ...(viewport ? { viewport } : {}),
       tabs: [...tabs.values()]
-        .filter((candidate) => candidate.threadId === tab.threadId && candidate.control.isOpen)
+        .filter(
+          (candidate) =>
+            candidate.threadId === tab.threadId &&
+            candidate.control.isOpen &&
+            !isExtensionTab(candidate),
+        )
         .map((candidate) => ({
           tabId: candidate.tabId,
           url:
@@ -3112,7 +3221,7 @@ const make = Effect.gen(function* () {
         : await runPromise(
             findTab(request.threadId, request.tabId).pipe(Effect.orElseSucceed(Function.constVoid)),
           );
-    if (!tab) {
+    if (!tab || isExtensionTab(tab)) {
       throw new ServerBrowserPage.ServerBrowserOperationError({
         tag: "PreviewAutomationTabNotFoundError",
         message: "No server preview tab is open for this thread. Call preview_open first.",
@@ -3144,15 +3253,18 @@ const make = Effect.gen(function* () {
   ): Promise<unknown> => {
     const input = request.input;
     switch (request.operation) {
-      case "status":
-        return statusWithTitle(
+      case "status": {
+        const candidate =
           request.tabId === undefined
             ? latestThreadTab(request.threadId, request.agentSessionId)
-            : tabs.get(tabKey(request.threadId, request.tabId)),
+            : tabs.get(tabKey(request.threadId, request.tabId));
+        return statusWithTitle(
+          candidate !== undefined && !isExtensionTab(candidate) ? candidate : undefined,
           request.agentSessionId,
           false,
           ThreadId.make(request.threadId),
         );
+      }
       case "open": {
         if (!request.agentSessionId)
           throw new BrowserControlInterrupted({
@@ -4358,6 +4470,7 @@ const make = Effect.gen(function* () {
               await taking;
               pushFileChooser(tab);
             } else if (message.type === "releaseControl") {
+              void extensionPopups.closeForTab(tab.threadId, tab.tabId);
               const releasing = tab.control.release(viewer.id, async () => {
                 await releaseViewerInput(viewer, session);
                 viewer.requestedSize = null;
@@ -4509,6 +4622,7 @@ const make = Effect.gen(function* () {
   );
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
+      await extensionPopups.closeAll();
       await contexts.close();
     }),
   );
@@ -4518,6 +4632,7 @@ const make = Effect.gen(function* () {
   const restartProfileForExtensions = Effect.fn("ServerBrowser.restartProfileForExtensions")(
     function* (profileId: string) {
       const runRestart = async () => {
+        await extensionPopups.closeForProfile(profileId);
         const reopenedTabs: Array<Promise<ServerTab | undefined>> = [];
         const contextClosed = Promise.withResolvers<void>();
         const preserveContextTabs = (context: BrowserContext) => {
@@ -4527,6 +4642,11 @@ const make = Effect.gen(function* () {
           for (const tab of matching) {
             const key = tabKey(tab.threadId, tab.tabId);
             const pageUrl = tab.page.url();
+            // Never pass chrome-extension:// URLs into chrome-headless-shell on Hard Stop or extension reload.
+            if (isExtensionTab(tab)) {
+              dropTab(tab, true);
+              continue;
+            }
             const restoreUrl =
               tab.crash === undefined &&
               tab.loadError === undefined &&
@@ -4660,29 +4780,166 @@ const make = Effect.gen(function* () {
     return state;
   });
 
+  const assertExtensionTabActionable = Effect.fn("ServerBrowser.assertExtensionTabActionable")(
+    function* (input: {
+      readonly threadId: string;
+      readonly tabId: string;
+      readonly extensionId: string;
+    }) {
+      const org = ManagedPolicy.deniedBy(managedPolicy, "browserExtensions");
+      if (org !== undefined) {
+        return yield* new BrowserExtensionError({
+          reason: "policy-denied",
+          detail: managedPolicyDeniedMessage(org, "installing or running browser extensions"),
+        });
+      }
+      const tab = yield* findTab(input.threadId, input.tabId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new BrowserExtensionError({
+              reason: "not-found",
+              detail: "Preview tab is not open.",
+              cause,
+            }),
+        ),
+      );
+      if (tab.desktop !== null) {
+        return yield* new BrowserExtensionError({
+          reason: "runtime-error",
+          detail:
+            "Extension actions for desktop-hosted tabs run locally inside the CoCode Desktop app.",
+        });
+      }
+      const profileId = tab.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
+      if (profileId === INCOGNITO_BROWSER_PROFILE_ID) {
+        return yield* new BrowserExtensionError({
+          reason: "incognito-unsupported",
+          detail: "Browser extensions are disabled in incognito tabs.",
+        });
+      }
+      if (tab.agentOperating || (tab.control.agentId !== null && tab.control.controller === null)) {
+        return yield* new BrowserExtensionError({
+          reason: "agent-controlled",
+          detail: "Extension actions cannot run while an agent controls this tab.",
+        });
+      }
+      const state = yield* extensionStore.getProfileState(profileId, profileId);
+      if (state.suspended) {
+        return yield* new BrowserExtensionError({
+          reason: "suspended",
+          detail:
+            "Browser extensions are currently stopped for this profile. Resume extensions first.",
+        });
+      }
+      const extension = state.extensions.find(
+        (item) => item.extensionId === input.extensionId && item.enabled,
+      );
+      if (extension === undefined) {
+        return yield* new BrowserExtensionError({
+          reason: "not-found",
+          detail: "Extension is not enabled in this browser profile.",
+        });
+      }
+      return { tab, profileId, extension };
+    },
+  );
+
   const triggerExtensionAction = Effect.fn("ServerBrowser.triggerExtensionAction")(function* (
-    _input: BrowserExtensionTriggerActionInput,
+    input: BrowserExtensionTriggerActionInput,
   ): Effect.fn.Return<BrowserExtensionTriggerActionResult, BrowserExtensionError> {
-    return yield* new BrowserExtensionError({
-      reason: "runtime-error",
-      detail: "Server browser extension actions are not yet available.",
+    const { tab, profileId } = yield* assertExtensionTabActionable(input);
+    return yield* Effect.tryPromise({
+      try: () =>
+        extensionPopups.triggerAction({
+          threadId: input.threadId,
+          tabId: input.tabId,
+          profileId,
+          extensionId: input.extensionId,
+          page: tab.page,
+        }),
+      catch: (cause) =>
+        isBrowserExtensionError(cause)
+          ? cause
+          : new BrowserExtensionError({
+              reason: "runtime-error",
+              detail: "Could not trigger browser extension action.",
+              cause,
+            }),
     });
   });
 
   const closeExtensionPopup = Effect.fn("ServerBrowser.closeExtensionPopup")(function* (
-    _input: BrowserExtensionClosePopupInput,
+    input: BrowserExtensionClosePopupInput,
   ): Effect.fn.Return<void, BrowserExtensionError> {
-    return yield* Effect.void;
+    yield* Effect.promise(() => extensionPopups.closePopup(input));
   });
 
   const openExtensionOptions = Effect.fn("ServerBrowser.openExtensionOptions")(function* (
-    _input: BrowserExtensionOpenOptionsInput,
+    input: BrowserExtensionOpenOptionsInput,
   ): Effect.fn.Return<void, BrowserExtensionError> {
-    return yield* new BrowserExtensionError({
-      reason: "runtime-error",
-      detail: "Server browser extension options are not yet available.",
+    const { tab, profileId, extension } = yield* assertExtensionTabActionable(input);
+    if (extension.optionsPagePath === undefined) {
+      return yield* new BrowserExtensionError({
+        reason: "not-found",
+        detail: `${extension.name} does not provide an options page.`,
+      });
+    }
+    const safePath = normalizeExtensionRelativePath(extension.optionsPagePath, {
+      allowSuffix: true,
+    });
+    if (safePath === null) {
+      return yield* new BrowserExtensionError({
+        reason: "manifest-unsupported",
+        detail: "Extension declares an invalid options page path.",
+      });
+    }
+    if (serverAtTabLimit()) {
+      return yield* new BrowserExtensionError({
+        reason: "runtime-error",
+        detail: "Too many browser tabs are open. Close a tab before opening extension options.",
+      });
+    }
+    const optionsUrl = `chrome-extension://${input.extensionId}/${safePath}`;
+    yield* Effect.tryPromise({
+      try: async () => {
+        const page = await tab.page.context().newPage();
+        knownPages.add(page);
+        try {
+          await page.goto(optionsUrl, { waitUntil: "domcontentloaded", timeout: 10_000 });
+          await runPromise(
+            openTab({
+              threadId: tab.threadId,
+              runtime: "server",
+              profileId,
+              colorScheme: tab.colorScheme,
+              openerTabId: tab.tabId,
+              beforePublish: (snapshot) =>
+                adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
+                  page,
+                  openerTabId: tab.tabId,
+                  desktopMissed: tab.desktopMissed,
+                  isExtensionPage: true,
+                }),
+            }),
+          );
+        } catch (cause) {
+          await page.close().catch(Function.constVoid);
+          throw cause;
+        }
+      },
+      catch: (cause) =>
+        new BrowserExtensionError({
+          reason: "runtime-error",
+          detail: `Could not open ${extension.name} options page.`,
+          cause,
+        }),
     });
   });
+
+  const attachExtensionPopupViewer: ServerBrowser["Service"]["attachExtensionPopupViewer"] =
+    Effect.fn("ServerBrowser.attachExtensionPopupViewer")((input) =>
+      extensionPopups.attachViewer(input),
+    );
 
   const uninstallExtension = Effect.fn("ServerBrowser.uninstallExtension")(function* (
     input: BrowserExtensionUninstallInput,
@@ -4725,6 +4982,7 @@ const make = Effect.gen(function* () {
 
   return ServerBrowser.of({
     attachViewer,
+    attachExtensionPopupViewer,
     clearProfile,
     profileReporter,
     listProfiles,

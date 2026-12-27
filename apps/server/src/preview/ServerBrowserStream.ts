@@ -94,6 +94,12 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       : HttpServerResponse.text("Method Not Allowed", { status: 405 });
   }
   if (
+    url.value.pathname === `${PREVIEW_STREAM_ROUTE_PREFIX}/extension-popup/ws` &&
+    request.headers.upgrade?.toLowerCase() === "websocket"
+  ) {
+    return yield* serveExtensionPopupStream(browser, request, url.value.searchParams);
+  }
+  if (
     url.value.pathname !== `${PREVIEW_STREAM_ROUTE_PREFIX}/ws` ||
     request.headers.upgrade?.toLowerCase() !== "websocket"
   ) {
@@ -410,6 +416,150 @@ const receiveUpload = Effect.fnUntraced(
   },
   (effect, _browser, _params) => effect.pipe(Effect.scoped),
 );
+
+const serveExtensionPopupStream = Effect.fnUntraced(function* (
+  browser: ServerBrowser.ServerBrowser["Service"],
+  request: HttpServerRequest.HttpServerRequest,
+  params: URLSearchParams,
+) {
+  // Extension popup interaction requires human operate scope right at upgrade.
+  const session = yield* authenticateMediaRequest(AuthPreviewOperateScope);
+  const threadId = params.get("threadId") ?? "";
+  const tabId = params.get("tabId") ?? "";
+  const popupId = params.get("popupId") ?? "";
+  if (threadId.length === 0 || tabId.length === 0 || popupId.length === 0) {
+    return HttpServerResponse.text("Not Found", { status: 404 });
+  }
+  const sessions = yield* SessionStore.SessionStore;
+  const stream = Effect.scoped(
+    Effect.gen(function* () {
+      const attached = yield* browser
+        .attachExtensionPopupViewer({
+          threadId,
+          tabId,
+          popupId,
+          maxWidth: intParam(params, "maxWidth", 800, MAX_FRAME_WIDTH),
+          maxHeight: intParam(params, "maxHeight", 600, MAX_FRAME_HEIGHT),
+          quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
+        })
+        .pipe(
+          Effect.map((viewer) => ({ _tag: "attached" as const, viewer })),
+          Effect.orElseSucceed(() => ({ _tag: "gone" as const })),
+        );
+      const incoming = NodeHttpServerRequest.toIncomingMessage(request);
+      delete incoming.headers["sec-websocket-extensions"];
+      const transport = incoming.socket;
+      const socket = yield* request.upgrade;
+      const reader = yield* socket.reader;
+      const writer = yield* socket.writer;
+      const gone = writer.write(new Socket.CloseEvent(TAB_GONE_CODE, "popup closed"));
+      if (attached._tag === "gone") {
+        yield* gone;
+        return HttpServerResponse.empty();
+      }
+      const viewer = attached.viewer;
+      const window = makePreviewFrameWindow();
+      let pending: Extract<
+        ServerBrowser.ServerBrowserExtensionPopupOutput,
+        { readonly _tag: "frame" }
+      > | null = null;
+      const held: Array<{
+        readonly frame: Extract<
+          ServerBrowser.ServerBrowserExtensionPopupOutput,
+          { readonly _tag: "frame" }
+        >;
+        readonly ack: Effect.Effect<void> | null;
+      }> = [];
+      const disconnectSlowViewer = Effect.sync(() => transport.destroy()).pipe(
+        Effect.andThen(Effect.interrupt),
+      );
+      const writeAll = (messages: Parameters<typeof writer.writeAll>[0]) =>
+        Effect.suspend(() => {
+          let bytes = 0;
+          for (const data of messages) {
+            bytes += (typeof data === "string" ? Buffer.byteLength(data) : data.byteLength) + 14;
+          }
+          if (transport.writableLength + bytes > MAX_SOCKET_BUFFER_BYTES) {
+            return disconnectSlowViewer;
+          }
+          return writer.writeAll(messages);
+        });
+      const write = (data: Uint8Array | string) => writeAll([data]);
+      yield* write(FRAME_CAP_SUPPORTED);
+      const sendFrame = Effect.fnUntraced(function* (
+        frame: Extract<ServerBrowser.ServerBrowserExtensionPopupOutput, { readonly _tag: "frame" }>,
+        now: number,
+      ) {
+        const probing = window.idle();
+        if (probing) window.sent(now, true);
+        window.sent(now, false);
+        const release = window.fast();
+        held.push({ frame, ack: release ? null : frame.ack });
+        yield* writeAll(probing ? [LATENCY_PROBE, frame.data] : [frame.data]);
+        if (release) yield* Effect.forkScoped(frame.ack);
+      });
+      const sendOutput = Effect.zip(Queue.take(viewer.output), Clock.currentTimeMillis).pipe(
+        Effect.flatMap(([output, now]) => {
+          switch (output._tag) {
+            case "frame": {
+              const superseded = pending;
+              const sending = window.canSend(now);
+              pending = sending ? null : output;
+              return Effect.andThen(
+                superseded ? Effect.forkScoped(superseded.ack) : Effect.void,
+                sending ? sendFrame(output, now) : Effect.void,
+              );
+            }
+            case "viewport":
+              return write(
+                JSON.stringify({ type: "viewport", width: output.width, height: output.height }),
+              );
+            case "gone":
+              return gone.pipe(Effect.andThen(Effect.interrupt));
+          }
+        }),
+      );
+      const receive = Effect.fnUntraced(function* (chunk: Uint8Array | string) {
+        const message = parseMessage(chunk);
+        const frameCap = asFrameCap(message);
+        if (frameCap !== null) {
+          if (frameCap.maxWidth === 0 || frameCap.maxHeight === 0) return;
+          return yield* viewer
+            .setFrameCap(frameCap.maxWidth, frameCap.maxHeight)
+            .pipe(Effect.forkScoped, Effect.asVoid);
+        }
+        if (!isAck(message)) {
+          return yield* viewer.input(message).pipe(Effect.forkScoped, Effect.asVoid);
+        }
+        const now = yield* Clock.currentTimeMillis;
+        const received = window.acked(now) === "frame" ? held.shift() : undefined;
+        received?.frame.onReceived?.();
+        const next = window.canSend(now) ? pending : null;
+        if (next !== null) pending = null;
+        return yield* Effect.andThen(
+          received?.ack ? Effect.forkScoped(received.ack) : Effect.void,
+          next ? sendFrame(next, now) : Effect.void,
+        );
+      });
+      const receiveInput = reader.pull.pipe(
+        Effect.flatMap((chunks) => Effect.forEach(chunks, receive, { discard: true })),
+      );
+      return yield* Effect.raceFirst(Effect.forever(sendOutput), Effect.forever(receiveInput)).pipe(
+        Effect.onInterrupt(() => Effect.sync(() => transport.destroy())),
+      );
+    }),
+  ).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty()));
+  return yield* Effect.raceFirst(
+    stream,
+    sessions.awaitInvalidation(session.sessionId).pipe(
+      Effect.as(HttpServerResponse.empty()),
+      Effect.catchTags({
+        SessionCredentialVerificationError: (error) =>
+          failEnvironmentInternal("internal_error", error),
+      }),
+    ),
+  );
+});
 
 export const routeLayer = HttpRouter.use((router) =>
   Effect.gen(function* () {

@@ -86,6 +86,7 @@ interface Options {
   readonly chrome: { readonly version: string; readonly platform: NodeJS.Platform };
   readonly idleBrowserMs?: number;
   readonly onContextClose?: (context: BrowserContext) => void;
+  readonly onPersistentContextCreated?: (profileId: string, context: BrowserContext) => void;
   readonly browserType?: Pick<BrowserType, "launch" | "launchPersistentContext">;
   readonly fs?: Pick<typeof NodeFSP, "mkdir" | "rm">;
 }
@@ -289,6 +290,7 @@ export class ServerBrowserContexts {
               "--headless=new",
               "--hide-scrollbars",
               "--mute-audio",
+              "--enable-unsafe-extension-debugging",
               "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
               `--disable-extensions-except=${joinedExtensions}`,
               `--load-extension=${joinedExtensions}`,
@@ -419,6 +421,7 @@ export class ServerBrowserContexts {
     );
     if (extensionDirs.length > 0) sharedWindowContexts.add(context);
     stubWorkerBadges(context);
+    this.options.onPersistentContextCreated?.(profileId, context);
     return context;
   }
 

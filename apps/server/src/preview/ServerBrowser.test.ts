@@ -4064,6 +4064,35 @@ it.effect(
             .map((ctx) => ctx.page.url())
             .sort(),
         ).toEqual(["https://app-one.test/dashboard", "https://app-two.test/settings"]);
+
+        // Re-enable, then Hard Stop: preserves per-extension enabled flag while suspending runtime and blocking triggers.
+        yield* browser.setExtensionEnabled({
+          profileId: "work",
+          extensionId: installed.extensionId,
+          enabled: true,
+        });
+        const hardStopped = yield* browser.setExtensionsSuspended({
+          profileId: "work",
+          suspended: true,
+        });
+        expect(hardStopped.suspended).toBe(true);
+        expect(hardStopped.extensions[0]?.enabled).toBe(true);
+
+        const suspendedTriggerErr = yield* browser
+          .triggerExtensionAction({
+            threadId: threadOne,
+            tabId: tabOne.tabId,
+            extensionId: installed.extensionId,
+          })
+          .pipe(Effect.flip);
+        expect(suspendedTriggerErr.reason).toBe("suspended");
+
+        const resumed = yield* browser.setExtensionsSuspended({
+          profileId: "work",
+          suspended: false,
+        });
+        expect(resumed.suspended).toBe(false);
+        expect(resumed.extensions[0]?.enabled).toBe(true);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

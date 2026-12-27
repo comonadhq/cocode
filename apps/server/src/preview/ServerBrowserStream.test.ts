@@ -9,6 +9,7 @@ import {
   AuthPreviewOperateScope,
   type AuthEnvironmentScope,
 } from "@cocode/contracts/auth";
+import { BrowserExtensionError } from "@cocode/contracts/browserExtension";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PreviewStreamHostSetup,
@@ -713,5 +714,99 @@ it.effect(
       socket.send(JSON.stringify({ type: "frameCap", maxWidth: 1600, maxHeight: 9000 }));
       expect(yield* Queue.take(frameCaps)).toEqual([1600, 4320]);
       expect(attachments).toHaveLength(1);
+    }),
+);
+
+it.effect(
+  "requires AuthPreviewOperateScope for extension popup WS and streams frames and input until gone",
+  () =>
+    Effect.gen(function* () {
+      const output = yield* Queue.make<ServerBrowser.ServerBrowserExtensionPopupOutput>();
+      const receivedInputs = yield* Queue.unbounded<unknown>();
+      const frame = Buffer.from([255, 216, 255, 217]);
+      yield* Queue.offerAll(output, [
+        { _tag: "viewport", width: 380, height: 500 },
+        { _tag: "frame", data: frame, ack: Effect.void },
+      ]);
+      const browserLayer = makeRealServerBrowserLayer({
+        attachExtensionPopupViewer: ({ popupId }) =>
+          popupId === "popup-1"
+            ? Effect.succeed({
+                output,
+                setFrameCap: () => Effect.void,
+                input: (message) => Queue.offer(receivedInputs, message).pipe(Effect.asVoid),
+              })
+            : Effect.fail(
+                new BrowserExtensionError({
+                  reason: "not-found",
+                  detail: "Popup gone",
+                }),
+              ),
+      });
+      const services = yield* Layer.build(
+        HttpRouter.serve(
+          routeLayer.pipe(Layer.provide(browserLayer), Layer.provide(platformLayer)),
+          { disableListenLog: true },
+        ).pipe(
+          Layer.provideMerge(NodeHttpServer.layerTest),
+          Layer.provideMerge(makeRealAuthLayer()),
+        ),
+      );
+      const server = Context.get(services, HttpServer.HttpServer);
+      const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+      const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+
+      // Read-only ticket is rejected before upgrade (no AuthPreviewOperateScope).
+      const readOnly = yield* issueMediaTicket(auth, [AuthOrchestrationReadScope]);
+      const rejected = Promise.withResolvers<boolean>();
+      const deniedSocket = new WebSocket(
+        `${origin}/api/preview-stream/extension-popup/ws?threadId=thread&tabId=tab&popupId=popup-1&wsTicket=${readOnly.ticket}`,
+      );
+      deniedSocket.addEventListener("error", () => rejected.resolve(true));
+      deniedSocket.addEventListener("open", () => {
+        deniedSocket.close();
+        rejected.resolve(false);
+      });
+      expect(yield* Effect.promise(() => rejected.promise)).toBe(true);
+
+      // Operator ticket receives viewport + JPEG frame, forwards input, and closes 4404 on gone.
+      const operator = yield* issueMediaTicket(auth, [
+        AuthOrchestrationReadScope,
+        AuthPreviewOperateScope,
+      ]);
+      const socket = yield* Effect.acquireRelease(
+        Effect.sync(
+          () =>
+            new WebSocket(
+              `${origin}/api/preview-stream/extension-popup/ws?threadId=thread&tabId=tab&popupId=popup-1&wsTicket=${operator.ticket}`,
+            ),
+        ),
+        (socket) => Effect.sync(() => socket.close()),
+      );
+      socket.binaryType = "arraybuffer";
+      const gotFrame = Promise.withResolvers<Uint8Array>();
+      const closed = Promise.withResolvers<number>();
+      const controlMessages: Array<unknown> = [];
+      socket.addEventListener("message", (event) => {
+        if (typeof event.data === "string") {
+          controlMessages.push(JSON.parse(event.data));
+          return;
+        }
+        const bytes = new Uint8Array(event.data as ArrayBuffer);
+        socket.send(JSON.stringify({ type: "ack" }));
+        if (bytes.byteLength > 0) gotFrame.resolve(bytes);
+      });
+      socket.addEventListener("close", (event) => closed.resolve(event.code));
+
+      expect(yield* Effect.promise(() => gotFrame.promise)).toEqual(new Uint8Array(frame));
+      expect(controlMessages).toEqual([
+        { type: "frameCapSupported" },
+        { type: "viewport", width: 380, height: 500 },
+      ]);
+      socket.send(JSON.stringify({ type: "paste", text: "secret-pass" }));
+      expect(yield* Queue.take(receivedInputs)).toEqual({ type: "paste", text: "secret-pass" });
+
+      yield* Queue.offer(output, { _tag: "gone" });
+      expect(yield* Effect.promise(() => closed.promise)).toBe(4404);
     }),
 );
