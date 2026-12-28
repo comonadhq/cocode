@@ -21,8 +21,10 @@ final class CoCodeLayoutMetricsView: ExpoView {
       hasHinge = nil
       addInteraction(UIHingeInteraction { [weak self] _, update in
         guard let self, self.window != nil else { return }
-        // Capability survives temporary detachment and does not follow the hinge angle.
-        let hasHinge = self.hasHinge == true || update.hinge != nil
+        // iOS 27.3 delivers an `.unknown` hinge on non-foldables when a scene re-registers after
+        // all hinge interactions detach. Capability survives temporary detachment once proven.
+        let hasKnownHinge = update.hinge.map { $0.status != .unknown } ?? false
+        let hasHinge = self.hasHinge == true || hasKnownHinge
         guard self.hasHinge != hasHinge else { return }
         self.hasHinge = hasHinge
         self.publishMetrics()
