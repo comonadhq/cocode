@@ -99,6 +99,7 @@ const layerHandler = (
             png: Option.fromUndefinedOr(input.iconSource),
             ico: Option.none(),
             icns: Option.none(),
+            macTrayTemplate: Option.none(),
           }),
           resolveResourcePath: () => Effect.succeedNone,
         }),
@@ -484,6 +485,7 @@ const registerWithRealFileSystem = (run: ThemeIconRun) =>
                     png: Option.none(),
                     ico: Option.none(),
                     icns: Option.none(),
+                    macTrayTemplate: Option.none(),
                   }),
                   resolveResourcePath: (fileName: string) =>
                     Effect.succeed(
