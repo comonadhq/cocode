@@ -196,6 +196,8 @@ export function installExtensionWorld(
     enable: (...args: ReadonlyArray<unknown>) => invokeApi("action", "enable", args),
     disable: (...args: ReadonlyArray<unknown>) => invokeApi("action", "disable", args),
     isEnabled: (...args: ReadonlyArray<unknown>) => invokeApi("action", "isEnabled", args),
+    getUserSettings: (...args: ReadonlyArray<unknown>) =>
+      invokeApi("action", "getUserSettings", args),
     openPopup: (...args: ReadonlyArray<unknown>) => invokeApi("action", "openPopup", args),
     setIcon: (...rawArgs: ReadonlyArray<unknown>) => {
       const args = [...rawArgs];
@@ -335,6 +337,16 @@ export function installExtensionWorld(
     onErrorOccurred: makeEvent("webNavigation.onErrorOccurred"),
     onHistoryStateUpdated: makeEvent("webNavigation.onHistoryStateUpdated"),
     onReferenceFragmentUpdated: makeEvent("webNavigation.onReferenceFragmentUpdated"),
+    onCreatedNavigationTarget: makeEvent("webNavigation.onCreatedNavigationTarget"),
+    onTabReplaced: makeEvent("webNavigation.onTabReplaced"),
+  };
+
+  // chrome.permissions (read-only view of installed manifest permissions and host_permissions)
+  chromeObj["permissions"] = {
+    contains: (...args: ReadonlyArray<unknown>) => invokeApi("permissions", "contains", args),
+    getAll: (...args: ReadonlyArray<unknown>) => invokeApi("permissions", "getAll", args),
+    onAdded: makeEvent("permissions.onAdded"),
+    onRemoved: makeEvent("permissions.onRemoved"),
   };
 
   // chrome.commands
@@ -530,6 +542,7 @@ export function installExtensionWorld(
     browserObj["windows"] = chromeObj["windows"];
     browserObj["contextMenus"] = chromeObj["contextMenus"];
     browserObj["webNavigation"] = chromeObj["webNavigation"];
+    browserObj["permissions"] = chromeObj["permissions"];
     browserObj["commands"] = chromeObj["commands"];
     browserObj["privacy"] = chromeObj["privacy"];
     browserObj["notifications"] = chromeObj["notifications"];

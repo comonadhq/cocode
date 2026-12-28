@@ -268,6 +268,35 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
           }
         }
 
+        const pendingDesired = desired.filter((item) => {
+          const current = loaded.get(item.extensionId);
+          return current === undefined || current.directory !== item.directory;
+        });
+
+        if (extensionHost !== undefined && pendingDesired.length > 0) {
+          const preState = yield* store
+            .getProfileState(bindingKey, resolvedProfileId, loadErrorsByBinding.get(bindingKey))
+            .pipe(Effect.catch(() => Effect.undefined));
+          if (preState !== undefined && !preState.suspended) {
+            yield* extensionHost.syncLoadedExtensions({
+              environmentId,
+              profileId: resolvedProfileId,
+              bindingKey,
+              session,
+              suspended: false,
+              nativeMessagingEnabled: preState.nativeMessagingEnabled,
+              installed: preState.extensions,
+              loaded: desired.map((item) => ({
+                extensionId: item.extensionId,
+                electronId: loaded.get(item.extensionId)?.electronId ?? item.extensionId,
+                directory: item.directory,
+              })),
+              checkNativeMessagingGate: () =>
+                checkPolicy().pipe(Effect.andThen(checkNativeMessagingPolicy())),
+            });
+          }
+        }
+
         for (const item of desired) {
           const current = loaded.get(item.extensionId);
           if (current !== undefined && current.directory === item.directory) continue;

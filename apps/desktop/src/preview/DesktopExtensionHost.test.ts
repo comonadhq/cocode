@@ -70,6 +70,15 @@ describe("ExtensionWorld & DesktopExtensionHost pure rules", () => {
         if (api === "tabs" && method === "get") {
           return { ok: false, error: "No tab with id: 99." };
         }
+        if (api === "action" && method === "getUserSettings") {
+          return { ok: true, value: { isOnToolbar: true } };
+        }
+        if (api === "permissions" && method === "contains") {
+          return { ok: true, value: true };
+        }
+        if (api === "permissions" && method === "getAll") {
+          return { ok: true, value: { permissions: ["storage"], origins: ["<all_urls>"] } };
+        }
         return { ok: true, value: undefined };
       },
       onEvent: (listener) => {
@@ -163,6 +172,49 @@ describe("ExtensionWorld & DesktopExtensionHost pure rules", () => {
     );
     expect(privacy.services.safeBrowsingEnabled).toBeUndefined();
     expect(privacy.network).toBeUndefined();
+
+    // webNavigation.onCreatedNavigationTarget / onTabReplaced, action.getUserSettings, and permissions
+    const webNav = chrome["webNavigation"] as unknown as {
+      onCreatedNavigationTarget: { addListener: (fn: (details: unknown) => void) => void };
+      onTabReplaced: { addListener: (fn: (details: unknown) => void) => void };
+    };
+    const createdNavTargets: Array<unknown> = [];
+    const replacedTabs: Array<unknown> = [];
+    webNav.onCreatedNavigationTarget.addListener((details) => createdNavTargets.push(details));
+    webNav.onTabReplaced.addListener((details) => replacedTabs.push(details));
+    eventListeners.forEach((fn) => {
+      fn({
+        api: "webNavigation",
+        event: "onCreatedNavigationTarget",
+        args: [{ sourceTabId: 42, tabId: 43, url: "https://app.example/sso" }],
+      });
+      fn({
+        api: "webNavigation",
+        event: "onTabReplaced",
+        args: [{ replacedTabId: 42, tabId: 44 }],
+      });
+    });
+    expect(createdNavTargets).toEqual([
+      { sourceTabId: 42, tabId: 43, url: "https://app.example/sso" },
+    ]);
+    expect(replacedTabs).toEqual([{ replacedTabId: 42, tabId: 44 }]);
+
+    const userSettings = await (chrome["action"]!["getUserSettings"]!() as Promise<unknown>);
+    expect(userSettings).toEqual({ isOnToolbar: true });
+
+    const permissions = chrome["permissions"] as unknown as {
+      contains: (query: unknown) => Promise<boolean>;
+      getAll: () => Promise<unknown>;
+      onAdded: { addListener: (fn: () => void) => void };
+      onRemoved: { addListener: (fn: () => void) => void };
+    };
+    expect(await permissions.contains({ origins: ["https://app.example/*"] })).toBe(true);
+    expect(await permissions.getAll()).toEqual({
+      permissions: ["storage"],
+      origins: ["<all_urls>"],
+    });
+    expect(typeof permissions.onAdded.addListener).toBe("function");
+    expect(typeof permissions.onRemoved.addListener).toBe("function");
   });
 
   it("clamps anchored popup bounds inside display workArea and scales by zoom", () => {
@@ -903,6 +955,245 @@ it.layer(NodeServices.layer)("DesktopExtensionHost service", (it) => {
           .pipe(Effect.flip);
         expect(suspendedErr.reason).toBe("suspended");
         expect(stateEvents.at(-1)?.suspended).toBe(true);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:desktop-ext-empty-popup] [control:desktop-ext-sw-fallback] clears popupPath cleanly, falls back to running workers when wake fails, and answers permissions and userSettings",
+    () =>
+      Effect.gen(function* () {
+        const swHandlers = new Map<
+          string,
+          (event: unknown, payload: ExtensionCallRequest) => Promise<ExtensionCallResponse>
+        >();
+        const swSent: Array<{ channel: string; payload: unknown }> = [];
+        let wakeShouldReject = false;
+        const fakeSw = {
+          versionId: 11,
+          scope: `chrome-extension://${EXT_ID}/`,
+          isDestroyed: () => false,
+          send: (channel: string, payload: unknown) => {
+            swSent.push({ channel, payload });
+          },
+          ipc: {
+            handle: (channel: string, fn: (event: unknown, payload: unknown) => unknown) => {
+              if (channel === EXTENSION_CALL_CHANNEL) {
+                swHandlers.set(
+                  channel,
+                  fn as (
+                    event: unknown,
+                    payload: ExtensionCallRequest,
+                  ) => Promise<ExtensionCallResponse>,
+                );
+              }
+            },
+            on: () => {},
+          },
+        };
+        const workSession = {
+          serviceWorkers: {
+            on: () => {},
+            getAllRunning: () => ({ 11: { scope: fakeSw.scope } }),
+            getWorkerFromVersionID: (id: number) => (id === 11 ? fakeSw : undefined),
+            startWorkerForScope: async () => {
+              if (wakeShouldReject) {
+                throw new Error("Failed to start service worker.");
+              }
+              return fakeSw;
+            },
+          },
+        } as unknown as Session;
+
+        const workTabWc = {
+          id: 501,
+          session: workSession,
+          getURL: () => "https://app.example.com/login",
+          getTitle: () => "Sign In",
+          isDestroyed: () => false,
+        } as unknown as WebContents;
+
+        const tabSnapshot: PreviewManager.PreviewSessionTabSnapshot = {
+          tabId: "tab-work",
+          webContentsId: 501,
+          webContents: workTabWc,
+          session: workSession,
+          active: true,
+          index: 0,
+          url: "https://app.example.com/login",
+          title: "Sign In",
+          status: "complete",
+          audible: false,
+          audioMuted: false,
+          controller: "none",
+          zoomFactor: 1,
+        };
+
+        const deps = Layer.mergeAll(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+            processArch: "arm64",
+            extensionPreloadPath: "",
+          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+          Layer.succeed(PreviewManager.PreviewManager, {
+            listSessionTabs: () => Effect.succeed([tabSnapshot]),
+            getTabSnapshot: (tabId: string) =>
+              Effect.succeed(tabId === "tab-work" ? tabSnapshot : undefined),
+            getMainWindow: Effect.succeedNone,
+            openExtensionPage: () => Effect.undefined,
+            navigateExtensionPage: () => Effect.void,
+            requestCloseTab: () => Effect.succeed(true),
+            closeExtensionSessionTabs: () => Effect.void,
+            subscribeNavigationEvents: () => Effect.void,
+            setExtensionShortcutInterceptor: () => Effect.void,
+          } as unknown as PreviewManager.PreviewManager["Service"]),
+          Layer.succeed(DesktopNativeMessaging.DesktopNativeMessaging, {
+            connectPort: () => Effect.succeed({ portId: "p-1" }),
+            disconnectPort: () => Effect.void,
+            killForBinding: () => Effect.void,
+            killForExtension: () => Effect.void,
+            killAll: Effect.void,
+            hasActiveActivity: () => false,
+          } as unknown as DesktopNativeMessaging.DesktopNativeMessaging["Service"]),
+        );
+
+        const host = yield* DesktopExtensionHost.make({ registerGlobalIpc: false }).pipe(
+          Effect.provide(deps),
+        );
+
+        const popupExt = sampleInstalled({
+          permissions: ["storage", "tabs"],
+          hostPermissions: ["https://*.example.com/*", "http://localhost/*"],
+          action: {
+            hasAction: true,
+            defaultTitle: "1Password",
+            defaultPopupPath: "popup/index.html",
+          },
+        });
+        yield* host.syncLoadedExtensions({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          session: workSession,
+          suspended: false,
+          nativeMessagingEnabled: false,
+          installed: [popupExt],
+          loaded: [{ extensionId: EXT_ID, electronId: EXT_ID, directory: "/ext/1p" }],
+        });
+
+        const callHandler = swHandlers.get(EXTENSION_CALL_CHANNEL)!;
+        expect(
+          yield* Effect.promise(() =>
+            callHandler({}, { api: "action", method: "getPopup", args: [{}] }),
+          ),
+        ).toEqual({
+          ok: true,
+          value: `chrome-extension://${EXT_ID}/popup/index.html`,
+        });
+
+        yield* Effect.promise(() =>
+          callHandler({}, { api: "action", method: "setPopup", args: [{ popup: "" }] }),
+        );
+        expect(
+          yield* Effect.promise(() =>
+            callHandler({}, { api: "action", method: "getPopup", args: [{}] }),
+          ),
+        ).toEqual({
+          ok: true,
+          value: "",
+        });
+
+        const actions = yield* host.listActions({
+          bindingKey: "env-1:work",
+          tabId: "tab-work",
+          installed: [popupExt],
+          suspended: false,
+          nativeMessagingEnabled: false,
+        });
+        expect(actions.actions[0]?.hasPopup).toBe(false);
+
+        wakeShouldReject = true;
+        swSent.length = 0;
+        const clickResult = yield* host.triggerAction({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          tabId: "tab-work",
+          extensionId: EXT_ID,
+        });
+        expect(clickResult).toEqual({ outcome: "clicked" });
+        expect(swSent).toHaveLength(1);
+        expect(swSent[0]).toEqual({
+          channel: EXTENSION_EVENT_CHANNEL,
+          payload: expect.objectContaining({
+            api: "action",
+            event: "onClicked",
+          }),
+        });
+
+        wakeShouldReject = false;
+        swSent.length = 0;
+        yield* host.triggerAction({
+          environmentId: "env-1",
+          profileId: "work",
+          bindingKey: "env-1:work",
+          tabId: "tab-work",
+          extensionId: EXT_ID,
+        });
+        expect(swSent).toHaveLength(1);
+
+        expect(
+          yield* Effect.promise(() =>
+            callHandler({}, { api: "action", method: "getUserSettings", args: [] }),
+          ),
+        ).toEqual({ ok: true, value: { isOnToolbar: true } });
+
+        expect(
+          yield* Effect.promise(() =>
+            callHandler({}, { api: "permissions", method: "getAll", args: [] }),
+          ),
+        ).toEqual({
+          ok: true,
+          value: {
+            permissions: ["storage", "tabs"],
+            origins: ["https://*.example.com/*", "http://localhost/*"],
+          },
+        });
+        expect(
+          yield* Effect.promise(() =>
+            callHandler(
+              {},
+              {
+                api: "permissions",
+                method: "contains",
+                args: [{ permissions: ["storage"], origins: ["https://app.example.com/*"] }],
+              },
+            ),
+          ),
+        ).toEqual({ ok: true, value: true });
+        expect(
+          yield* Effect.promise(() =>
+            callHandler(
+              {},
+              {
+                api: "permissions",
+                method: "contains",
+                args: [{ origins: ["https://untrusted.other/*"] }],
+              },
+            ),
+          ),
+        ).toEqual({ ok: true, value: false });
+        expect(
+          yield* Effect.promise(() =>
+            callHandler(
+              {},
+              {
+                api: "permissions",
+                method: "contains",
+                args: [{ permissions: ["debugger"] }],
+              },
+            ),
+          ),
+        ).toEqual({ ok: true, value: false });
       }).pipe(Effect.scoped),
   );
 });
