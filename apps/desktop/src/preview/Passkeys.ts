@@ -173,9 +173,7 @@ const make = Effect.gen(function* () {
         if (typeof publicKey !== "object" || publicKey === null) {
           return { success: false, error: "TypeError" };
         }
-        const host = guest.hostWebContents
-          ? BrowserWindow.fromWebContents(guest.hostWebContents)
-          : null;
+        const host = BrowserWindow.fromWebContents(guest.hostWebContents ?? guest);
         if (!host || host.isDestroyed()) return notAllowed;
 
         ceremonyPending = true;
@@ -195,6 +193,7 @@ const make = Effect.gen(function* () {
         }
       };
       const detach = () => {
+        if (guest.isDestroyed()) return;
         guest.ipc.removeHandler(PASSKEY_CREATE_CHANNEL);
         guest.ipc.removeHandler(PASSKEY_GET_CHANNEL);
       };

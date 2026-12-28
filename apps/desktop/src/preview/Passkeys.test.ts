@@ -46,13 +46,17 @@ const layerFor = (packageJson: object, isPackaged = true) =>
 
 type Handler = (event: { readonly senderFrame: object | null }, publicKey: unknown) => unknown;
 
-const makeGuest = (origin = "https://accounts.example.com") => {
+const makeGuest = (
+  origin = "https://accounts.example.com",
+  hostWebContents: object | null = {},
+) => {
   const handlers = new Map<string, Handler>();
-  const state = { focused: true };
+  const state = { focused: true, destroyed: false };
   const mainFrame = { origin, isDestroyed: () => false };
   const guest = {
     mainFrame,
-    hostWebContents: {},
+    hostWebContents,
+    isDestroyed: () => state.destroyed,
     isFocused: () => state.focused,
     ipc: {
       handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
@@ -131,6 +135,17 @@ describe("PreviewPasskeys", () => {
 
       detach();
       assert.strictEqual(handlers.size, 0);
+
+      const popup = makeGuest("https://oauth.example.com", null);
+      const detachPopup = passkeys.attachGuest(popup.guest);
+      yield* popup.call(PASSKEY_GET_CHANNEL, publicKey);
+      assert.strictEqual(electron.fromWebContents.mock.calls.at(-1)?.[0], popup.guest);
+      assert.strictEqual(
+        webauthn.getCredential.mock.calls.at(-1)?.[1]?.currentOrigin,
+        "https://oauth.example.com",
+      );
+      popup.state.destroyed = true;
+      detachPopup();
     }).pipe(Effect.provide(bridgeLayer)),
   );
 

@@ -196,6 +196,7 @@ const layerDialog = Layer.mock(ElectronDialog.ElectronDialog)({
 const managerLayer = (
   platform: NodeJS.Platform = "darwin",
   artifacts?: { readonly directory: string; readonly fileSystem: FileSystem.FileSystem },
+  passkeysOverrides?: Partial<PreviewPasskeys.PreviewPasskeys["Service"]>,
 ) =>
   PreviewManager.layer.pipe(
     Layer.provideMerge(
@@ -213,6 +214,7 @@ const managerLayer = (
         bridgeEnabled: false,
         installSessionHandlers: () => {},
         attachGuest: () => () => {},
+        ...passkeysOverrides,
       }),
     ),
     Layer.provideMerge(
@@ -1391,6 +1393,73 @@ describe("PreviewManager", () => {
         ]);
       }),
     ),
+  );
+
+  effectIt.effect(
+    "wires the passkey bridge into OAuth popups when enabled and detaches on popup destroy",
+    () => {
+      const detachPopup = vi.fn();
+      const attachGuest = vi.fn((_guest: Electron.WebContents) => detachPopup);
+      return Effect.gen(function* () {
+        const manager = yield* PreviewManager.PreviewManager;
+        const preview = makeFaviconWebContents();
+        const listeners = new Map<string, (...args: Array<unknown>) => void>();
+        const setWindowOpenHandler = vi.fn<Electron.WebContents["setWindowOpenHandler"]>();
+        Object.assign(preview.webContents, {
+          setWindowOpenHandler,
+          on: vi.fn((event: string, listener: (...args: Array<unknown>) => void) => {
+            listeners.set(event, listener);
+          }),
+        });
+        fromId.mockReturnValue(preview.webContents);
+
+        yield* manager.createTab("tab_popup_passkeys");
+        yield* manager.registerWebview("tab_popup_passkeys", 42);
+
+        const openWindow = setWindowOpenHandler.mock.calls[0]![0];
+        const decision = openWindow({
+          url: "https://accounts.google.com/o/oauth2/auth",
+          disposition: "new-window",
+          frameName: "",
+          features: "",
+          referrer: { url: "", policy: "default" },
+        });
+        expect(decision).toEqual({
+          action: "allow",
+          overrideBrowserWindowOptions: {
+            webPreferences: {
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+              preload: "/tmp/cocode/desktop/preview-passkey-preload.cjs",
+            },
+          },
+        });
+
+        const popupDestroyed = new Map<string, () => void>();
+        const popupWebContents = {
+          setIgnoreMenuShortcuts: vi.fn(),
+          setWindowOpenHandler: vi.fn(),
+          on: vi.fn(),
+          once: vi.fn((event: string, listener: () => void) => {
+            popupDestroyed.set(event, listener);
+          }),
+        } as unknown as Electron.WebContents;
+        listeners.get("did-create-window")?.({ webContents: popupWebContents });
+
+        expect(attachGuest).toHaveBeenCalledWith(popupWebContents);
+        popupDestroyed.get("destroyed")?.();
+        expect(detachPopup).toHaveBeenCalledOnce();
+      }).pipe(
+        Effect.provide(
+          managerLayer("darwin", undefined, {
+            bridgeEnabled: true,
+            attachGuest,
+          }),
+        ),
+        Effect.scoped,
+      );
+    },
   );
 
   effectIt.effect("[control:sync-fix-51570] asks once before a blocked refresh", () =>
