@@ -12,10 +12,26 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
+const trayImage = vi.hoisted(() => ({
+  createFromPath: vi.fn(),
+  resize: vi.fn(),
+  setTemplateImage: vi.fn(),
+}));
+
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
   nativeImage: {
-    createFromPath: () => ({ resize: () => ({ isEmpty: () => false }) }),
+    createFromPath: (filePath: string) => {
+      trayImage.createFromPath(filePath);
+      return {
+        isEmpty: () => false,
+        setTemplateImage: trayImage.setTemplateImage,
+        resize: (options: unknown) => {
+          trayImage.resize(options);
+          return { isEmpty: () => false, setTemplateImage: trayImage.setTemplateImage };
+        },
+      };
+    },
   },
   Menu: { buildFromTemplate: (items: unknown) => items },
   Tray: class {
@@ -218,6 +234,7 @@ const layerDesktopAssets = Layer.succeed(DesktopAssets.DesktopAssets, {
     ico: Option.none<string>(),
     icns: Option.none<string>(),
     png: Option.none<string>(),
+    macTrayTemplate: Option.none<string>(),
   }),
   resolveResourcePath: () => Effect.succeed(Option.none<string>()),
 } satisfies DesktopAssets.DesktopAssets["Service"]);
@@ -830,9 +847,12 @@ describe("DesktopWindow", () => {
   );
 
   it.effect.each([true, false])(
-    "[control:sync018-mac-tray] hides on close and restores a hidden Mac window only with a tray PNG (available: %s)",
-    (hasPng) =>
+    "[control:sync018-mac-tray] hides on close and restores a hidden Mac window only with a monochrome tray template (available: %s)",
+    (hasTemplate) =>
       Effect.gen(function* () {
+        trayImage.createFromPath.mockClear();
+        trayImage.resize.mockClear();
+        trayImage.setTemplateImage.mockClear();
         const fake = makeFakeBrowserWindow();
         const activate = vi.fn();
         const layer = Layer.mergeAll(
@@ -844,7 +864,8 @@ describe("DesktopWindow", () => {
             iconPaths: Effect.succeed({
               ico: Option.none(),
               icns: Option.some("icon.icns"),
-              png: hasPng ? Option.some("icon.png") : Option.none(),
+              png: Option.some("icon.png"),
+              macTrayTemplate: hasTemplate ? Option.some("trayTemplate.png") : Option.none(),
             }),
           }),
           Layer.mock(DesktopWindow.DesktopWindow)({
@@ -861,10 +882,17 @@ describe("DesktopWindow", () => {
           const tray = yield* DesktopTray.make;
           const state = yield* DesktopState.DesktopState;
           yield* tray.configure(true);
-          assert.equal(yield* Ref.get(state.closeToTray), hasPng);
+          assert.equal(yield* Ref.get(state.closeToTray), hasTemplate);
+          if (hasTemplate) {
+            assert.deepEqual(trayImage.createFromPath.mock.calls, [["trayTemplate.png"]]);
+            assert.deepEqual(trayImage.setTemplateImage.mock.calls, [[true]]);
+            assert.equal(trayImage.resize.mock.calls.length, 0);
+          } else {
+            assert.equal(trayImage.createFromPath.mock.calls.length, 0);
+          }
           yield* tray.configure(false);
           assert.isFalse(yield* Ref.get(state.closeToTray));
-          assert.equal(activate.mock.calls.length, hasPng ? 1 : 0);
+          assert.equal(activate.mock.calls.length, hasTemplate ? 1 : 0);
         }).pipe(Effect.scoped, Effect.provide(layer));
       }),
   );

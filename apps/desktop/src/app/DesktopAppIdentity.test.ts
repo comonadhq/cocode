@@ -74,6 +74,7 @@ const layerAssets = (png: Option.Option<string>) =>
       ico: Option.none(),
       icns: Option.none(),
       png,
+      macTrayTemplate: Option.none(),
     }),
     resolveResourcePath: () => Effect.succeedNone,
   } satisfies DesktopAssets.DesktopAssets["Service"]);

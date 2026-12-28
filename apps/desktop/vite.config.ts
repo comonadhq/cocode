@@ -35,26 +35,47 @@ const rawAssets: Rolldown.Plugin = {
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;
+const PASSKEY_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PasskeyWorld\.ts$/;
 
 /**
- * The preview preload passes `installPageWorld` to `contextBridge.executeInMainWorld`, which runs
- * the function's source text in the page. Inline the module's imports into the function body so
- * that text is complete on its own.
+ * Sandboxed preview preloads pass a main-world initializer to `contextBridge.executeInMainWorld`,
+ * which runs the function's source text in the page. Inline its imports so the text is self-contained.
  */
-const pageWorldFunction = (): Rolldown.Plugin => ({
-  name: "cocode:preview-page-world",
+const inlineMainWorldFunction = (
+  name: string,
+  modulePattern: RegExp,
+  globalName: string,
+  exportName: string,
+): Rolldown.Plugin => ({
+  name,
   async load(id) {
-    if (!PAGE_WORLD_MODULE.test(id)) return null;
+    if (!modulePattern.test(id)) return null;
     const bundle = await Rolldown.rolldown({ input: id, platform: "browser" });
     try {
-      const { output } = await bundle.generate({ format: "iife", name: "pageWorld" });
+      const { output } = await bundle.generate({ format: "iife", name: globalName });
       for (const file of await bundle.watchFiles) this.addWatchFile(file);
-      return `export function installPageWorld(host) {\n${output[0].code}\nreturn pageWorld.installPageWorld(host);\n}\n`;
+      return `export function ${exportName}(host) {\n${output[0].code}\nreturn ${globalName}.${exportName}(host);\n}\n`;
     } finally {
       await bundle.close();
     }
   },
 });
+
+const pageWorldFunction = () =>
+  inlineMainWorldFunction(
+    "cocode:preview-page-world",
+    PAGE_WORLD_MODULE,
+    "pageWorld",
+    "installPageWorld",
+  );
+
+const passkeyWorldFunction = () =>
+  inlineMainWorldFunction(
+    "cocode:preview-passkey-world",
+    PASSKEY_WORLD_MODULE,
+    "passkeyWorld",
+    "installPasskeyWorld",
+  );
 
 export default defineConfig({
   run: {
@@ -185,6 +206,15 @@ export default defineConfig({
       deps: {
         alwaysBundle: (id) => id === "@cocode/shared/keybindingMatching",
       },
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/preview-passkey-preload.ts"],
+      plugins: [passkeyWorldFunction()],
     },
     {
       format: "cjs",

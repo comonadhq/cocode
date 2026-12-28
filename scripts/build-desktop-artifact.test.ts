@@ -26,12 +26,12 @@ import {
   isTransientNotarizationTimeout,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
-  MissingMacPasskeyDomainConfigurationError,
   UnsupportedDesktopBuildArchitectureError,
   UnsupportedDesktopBuildPlatformError,
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
   pruneOnnxBindings,
+  renderMacBaseEntitlements,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
@@ -914,20 +914,76 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it("resolves macOS passkey signing configuration from COCODE_PASSKEY_RP_DOMAINS", () => {
-    const configuration = resolveMacPasskeySigningConfiguration({
+  it("resolves macOS passkey signing configuration with or without COCODE_PASSKEY_RP_DOMAINS", () => {
+    const withDomains = resolveMacPasskeySigningConfiguration({
       COCODE_APPLE_TEAM_ID: "abc1234567",
       COCODE_MACOS_PROVISIONING_PROFILE: "/tmp/cocode.provisionprofile",
       COCODE_PASSKEY_RP_DOMAINS: "example.accounts.dev",
     });
 
-    assert.deepStrictEqual(configuration, {
+    assert.deepStrictEqual(withDomains, {
       appId: "uk.co.comonad.cocode",
       teamId: "ABC1234567",
       rpDomains: ["example.accounts.dev"],
       provisioningProfilePath: "/tmp/cocode.provisionprofile",
     });
+
+    const withoutDomains = resolveMacPasskeySigningConfiguration({
+      COCODE_APPLE_TEAM_ID: "abc1234567",
+      COCODE_MACOS_PROVISIONING_PROFILE: "/tmp/cocode.provisionprofile",
+    });
+
+    assert.deepStrictEqual(withoutDomains, {
+      appId: "uk.co.comonad.cocode",
+      teamId: "ABC1234567",
+      rpDomains: [],
+      provisioningProfilePath: "/tmp/cocode.provisionprofile",
+    });
+
+    const entitlementsWithoutDomains = renderMacPasskeyEntitlements(withoutDomains, {
+      touchIdKeychainAccessGroup: "ABC1234567.uk.co.comonad.cocode.webauthn",
+      browserPasskeys: true,
+    });
+    assert.notInclude(entitlementsWithoutDomains, "com.apple.developer.associated-domains");
+    assert.include(entitlementsWithoutDomains, "<string>ABC1234567.uk.co.comonad.cocode</string>");
+    assert.include(entitlementsWithoutDomains, "<key>keychain-access-groups</key>");
+    assert.include(
+      entitlementsWithoutDomains,
+      "<key>com.apple.developer.web-browser.public-key-credential</key>",
+    );
   });
+
+  it.effect(
+    "renders base macOS hardened-runtime entitlements without restricted profile keys",
+    () =>
+      Effect.gen(function* () {
+        const base = renderMacBaseEntitlements();
+        assert.include(base, "<key>com.apple.security.cs.allow-jit</key>");
+        assert.include(base, "<key>com.apple.security.cs.allow-unsigned-executable-memory</key>");
+        assert.include(base, "<key>com.apple.security.cs.disable-library-validation</key>");
+        assert.match(
+          base,
+          /<key>com\.apple\.security\.automation\.apple-events<\/key>\s*<true\/>/u,
+        );
+        assert.match(base, /<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/u);
+        assert.match(base, /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/u);
+        assert.notInclude(base, "com.apple.application-identifier");
+        assert.notInclude(base, "com.apple.developer.team-identifier");
+        assert.notInclude(base, "com.apple.developer.associated-domains");
+        assert.notInclude(base, "keychain-access-groups");
+        assert.notInclude(base, "com.apple.developer.web-browser.public-key-credential");
+
+        const config = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+          entitlementsPath: "/tmp/entitlements.mac.plist",
+        });
+        const mac = config.mac as {
+          readonly entitlements?: string;
+          readonly provisioningProfile?: string;
+        };
+        assert.strictEqual(mac.entitlements, "/tmp/entitlements.mac.plist");
+        assert.isUndefined(mac.provisioningProfile);
+      }),
+  );
 
   it("normalizes explicit macOS passkey RP domains and renders required entitlements", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
@@ -1043,7 +1099,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.instanceOf(missingProfileError, MissingMacPasskeyProvisioningProfileError);
     assert.equal(
       missingProfileError.message,
-      "COCODE_MACOS_PROVISIONING_PROFILE must point to an Associated Domains provisioning profile.",
+      "COCODE_MACOS_PROVISIONING_PROFILE must point to a macOS provisioning profile.",
     );
 
     const unsafeDomain =
@@ -1073,17 +1129,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         }),
       /Invalid passkey RP domain/u,
     );
-    const missingDomainError = captureError({
-      COCODE_APPLE_TEAM_ID: "ABC1234567",
-      COCODE_MACOS_PROVISIONING_PROFILE: "/tmp/cocode.provisionprofile",
-      COCODE_CLERK_PUBLISHABLE_KEY: "pk_test_%",
-    });
-    assert.instanceOf(missingDomainError, MissingMacPasskeyDomainConfigurationError);
-    assert.equal(
-      missingDomainError.message,
-      "COCODE_PASSKEY_RP_DOMAINS is required for signed macOS passkey builds.",
-    );
-    assert.notInclude(missingDomainError.message, "pk_test_%");
   });
 
   it.effect("rejects Windows desktop packaging", () =>

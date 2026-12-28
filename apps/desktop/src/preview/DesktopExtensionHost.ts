@@ -164,6 +164,98 @@ function parseExtensionOriginId(rawUrl: string): string | null {
   }
 }
 
+const parseOriginMatchPattern = (
+  raw: string,
+): { readonly scheme: string; readonly host: string; readonly path: string } | null => {
+  const trimmed = raw.trim();
+  if (trimmed === "<all_urls>") {
+    return { scheme: "<all_urls>", host: "*", path: "/*" };
+  }
+  const match = /^(\*|https?|ftp|ws|wss|file):\/\/([^/]*)(\/.*)?$/i.exec(trimmed);
+  if (match === null) return null;
+  return {
+    scheme: match[1]!.toLowerCase(),
+    host: match[2]!.toLowerCase().replace(/:\d+$/, ""),
+    path: match[3] ?? "/*",
+  };
+};
+
+const matchesHostPermissionPattern = (grantedRaw: string, requestedRaw: string): boolean => {
+  if (grantedRaw.trim() === requestedRaw.trim()) return true;
+  const granted = parseOriginMatchPattern(grantedRaw);
+  const requested = parseOriginMatchPattern(requestedRaw);
+  if (granted === null || requested === null) return false;
+  if (granted.scheme === "<all_urls>") {
+    if (
+      requested.scheme !== "<all_urls>" &&
+      requested.scheme !== "*" &&
+      requested.scheme !== "http" &&
+      requested.scheme !== "https" &&
+      requested.scheme !== "ftp" &&
+      requested.scheme !== "ws" &&
+      requested.scheme !== "wss" &&
+      requested.scheme !== "file"
+    ) {
+      return false;
+    }
+  } else if (granted.scheme === "*") {
+    if (requested.scheme !== "*" && requested.scheme !== "http" && requested.scheme !== "https") {
+      return false;
+    }
+  } else if (granted.scheme !== requested.scheme) {
+    return false;
+  }
+  if (granted.host !== "*") {
+    if (granted.host.startsWith("*.")) {
+      const suffix = granted.host.slice(2);
+      if (
+        requested.host !== suffix &&
+        !requested.host.endsWith(`.${suffix}`) &&
+        requested.host !== granted.host
+      ) {
+        return false;
+      }
+    } else if (granted.host !== requested.host) {
+      return false;
+    }
+  }
+  if (granted.path === "/*" || granted.path === "/**") return true;
+  if (granted.path === requested.path) return true;
+  const regexBody = granted.path
+    .split("*")
+    .map((segment) => segment.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  return new RegExp(`^${regexBody}$`).test(requested.path);
+};
+
+const extensionHasPermissions = (
+  installed: InstalledBrowserExtension,
+  query: Record<string, unknown>,
+): boolean => {
+  const requestedPerms = Array.isArray(query["permissions"])
+    ? query["permissions"].filter((entry): entry is string => typeof entry === "string")
+    : [];
+  if (requestedPerms.length > 0) {
+    const grantedPerms = new Set(installed.permissions);
+    if (!requestedPerms.every((perm) => grantedPerms.has(perm))) {
+      return false;
+    }
+  }
+  const requestedOrigins = Array.isArray(query["origins"])
+    ? query["origins"].filter((entry): entry is string => typeof entry === "string")
+    : [];
+  if (requestedOrigins.length > 0) {
+    if (
+      !requestedOrigins.every((origin) =>
+        installed.hostPermissions.some((granted) => matchesHostPermissionPattern(granted, origin)),
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
 export function validateExtensionTargetUrl(
   rawUrl: string,
   callerExtensionId: string,
@@ -718,17 +810,20 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
     const scopeUrl = `chrome-extension://${extension.electronId}/`;
     const serviceWorkers = sessionState.session.serviceWorkers;
     if (serviceWorkers) {
+      let sentToWorker = false;
       if (wakeServiceWorker) {
         try {
           const sw = await serviceWorkers.startWorkerForScope(scopeUrl);
           bindServiceWorker(sessionState, sw);
           if (!sw.isDestroyed()) {
             sw.send(EXTENSION_EVENT_CHANNEL, message);
+            sentToWorker = true;
           }
         } catch {
-          // Extension may have no background service worker (popup-only extension).
+          // Electron can reject startWorkerForScope while the worker is already starting or running.
         }
-      } else {
+      }
+      if (!sentToWorker) {
         const running = serviceWorkers.getAllRunning();
         for (const [versionIdStr, info] of Object.entries(running)) {
           if (info.scope !== scopeUrl) continue;
@@ -846,12 +941,18 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
             return { ok: true, value: undefined };
           }
           case "getPopup": {
-            const path = readBucket().popupPath ?? extension.installed.action?.defaultPopupPath;
+            const bucket = readBucket();
+            const path =
+              bucket.popupPath !== undefined
+                ? bucket.popupPath
+                : (extension.installed.action?.defaultPopupPath ?? null);
             return {
               ok: true,
               value: path ? `chrome-extension://${extension.electronId}/${path}` : "",
             };
           }
+          case "getUserSettings":
+            return { ok: true, value: { isOnToolbar: true } };
           case "setIcon": {
             let iconDataUrl: string | undefined;
             const rawBitmap = details["bitmap"];
@@ -1360,6 +1461,26 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
           default:
             return { ok: false, error: `Unsupported notifications.${method}` };
         }
+      }
+
+      if (api === "permissions") {
+        if (method === "getAll") {
+          return {
+            ok: true,
+            value: {
+              permissions: [...extension.installed.permissions],
+              origins: [...extension.installed.hostPermissions],
+            },
+          };
+        }
+        if (method === "contains") {
+          const query = isRecord(args[0]) ? args[0] : {};
+          return {
+            ok: true,
+            value: extensionHasPermissions(extension.installed, query),
+          };
+        }
+        return { ok: false, error: `Unsupported permissions.${method}` };
       }
 
       if (api === "runtime") {
@@ -1988,7 +2109,8 @@ export const make = Effect.fn("DesktopExtensionHost.make")(function* (
       if (
         input.suspended ||
         nextLoaded === undefined ||
-        nextLoaded.directory !== existing.installDir
+        nextLoaded.directory !== existing.installDir ||
+        nextLoaded.electronId !== existing.electronId
       ) {
         removedIds.push(extId);
       }

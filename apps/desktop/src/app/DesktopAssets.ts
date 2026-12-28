@@ -11,7 +11,10 @@ export interface DesktopIconPaths {
   readonly ico: Option.Option<string>;
   readonly icns: Option.Option<string>;
   readonly png: Option.Option<string>;
+  readonly macTrayTemplate: Option.Option<string>;
 }
+
+type AppIconExtension = "ico" | "icns" | "png";
 
 export class DesktopAssetProbeError extends Schema.TaggedError<DesktopAssetProbeError>()(
   "DesktopAssetProbeError",
@@ -76,7 +79,7 @@ const sourceTreeIconFileNames = {
 
 function resolveSourceTreeIconPath(
   environment: DesktopEnvironment.DesktopEnvironment["Service"],
-  ext: keyof DesktopIconPaths,
+  ext: AppIconExtension,
 ): string | undefined {
   if (environment.isPackaged || ext === "icns") return undefined;
   const brand = environment.isDevelopment ? "dev" : "prod";
@@ -91,7 +94,7 @@ function resolveSourceTreeIconPath(
 }
 
 const resolveIconPath = Effect.fn("desktop.assets.resolveIconPath")(function* (
-  ext: keyof DesktopIconPaths,
+  ext: AppIconExtension,
 ): Effect.fn.Return<
   Option.Option<string>,
   DesktopAssetProbeError,
@@ -124,11 +127,16 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<
     FileSystem.FileSystem | DesktopEnvironment.DesktopEnvironment
   >();
-  const [ico, icns, png] = yield* Effect.all(
-    [resolveIconPath("ico"), resolveIconPath("icns"), resolveIconPath("png")] as const,
+  const [ico, icns, png, macTrayTemplate] = yield* Effect.all(
+    [
+      resolveIconPath("ico"),
+      resolveIconPath("icns"),
+      resolveIconPath("png"),
+      resolveResourcePath("trayTemplate.png"),
+    ] as const,
     { concurrency: "unbounded" },
   );
-  const iconPaths = { ico, icns, png } satisfies DesktopIconPaths;
+  const iconPaths = { ico, icns, png, macTrayTemplate } satisfies DesktopIconPaths;
 
   return DesktopAssets.of({
     iconPaths: Effect.succeed(iconPaths),

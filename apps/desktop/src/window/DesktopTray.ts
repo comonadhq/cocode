@@ -96,12 +96,18 @@ export const make = Effect.gen(function* () {
         const icoPath = Option.getOrNull(iconPaths.ico);
         return icoPath === null ? null : new Electron.Tray(icoPath);
       }
+      if (environment.platform === "darwin") {
+        const templatePath = Option.getOrNull(iconPaths.macTrayTemplate);
+        if (templatePath === null) return null;
+        // Skip resize() so Electron keeps both 18pt @1x and 36px @2x template representations.
+        const image = Electron.nativeImage.createFromPath(templatePath);
+        if (image.isEmpty()) return null;
+        image.setTemplateImage(true);
+        return new Electron.Tray(image);
+      }
       const iconPath = Option.getOrNull(iconPaths.png);
       if (iconPath === null) return null;
-      const size = environment.platform === "darwin" ? 18 : 32;
-      const image = Electron.nativeImage
-        .createFromPath(iconPath)
-        .resize({ width: size, height: size });
+      const image = Electron.nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 });
       return image.isEmpty() ? null : new Electron.Tray(image);
     });
     if (created === null) {

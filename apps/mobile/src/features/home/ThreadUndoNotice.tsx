@@ -12,7 +12,6 @@ import {
   useNativeLayoutMetrics,
   useNativeColumnLayoutMetrics,
 } from "../../native/native-layout-metrics";
-import { workspaceSearchBottomClearance } from "../layout/workspace/workspace-tabs-state";
 import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
@@ -20,6 +19,7 @@ import {
 import { StoreUpdateToast } from "../app-store/StoreUpdateToast";
 import { FabTopContext } from "./FabScrollContext";
 import { HostPressurePill, type OpenThread } from "./HostPressurePill";
+import { deriveThreadUndoNoticeBottom } from "./thread-undo-notice-layout";
 import {
   dismissThreadUndoNotice,
   readThreadUndoNotice,
@@ -56,13 +56,7 @@ export function ThreadUndoNotice(props: {
         ? { left: 29, right: 23 }
         : { left: 20, right: 20 }
       : { left: 12, right: 12 };
-  // The Duo's native tab pill extends above the 48-point toolbar reservation.
-  const workspacePadding =
-    useDuoBottomBarInset() === undefined
-      ? deviceType === "phone" && keyboardHeight === 0
-        ? Math.min(32, insets.bottom)
-        : 16
-      : 8;
+  const duoBottomBarInset = useDuoBottomBarInset();
   // Replacing a notice must also cancel the native gesture tracking the old one.
   const [instance, setInstance] = useState({ notice, key: 0 });
   // Kept while the undo notice stands in for the pill; cleared once the slot is empty.
@@ -70,35 +64,19 @@ export function ThreadUndoNotice(props: {
   if (instance.notice !== notice) setInstance({ notice, key: instance.key + 1 });
   if (!props.visible) return null;
   const hasSelectionBar = props.selectionBar !== undefined && props.selectionBar !== null;
-  const foldedResting =
-    rootMetrics?.hasHinge &&
-    rootMetrics.horizontalSizeClass === "compact" &&
-    threadsTab?.searchMode === "resting";
-  const bottom =
-    Platform.OS === "ios"
-      ? foldedResting
-        ? // Sit level with the rail's tab pill, which floats inside the bottom safe area.
-          Math.max(
-            rootMetrics.bottomBarInset ?? rootMetrics.safeArea.bottom + 8,
-            keyboardHeight + 8,
-          )
-        : rootMetrics?.hasHinge && rootMetrics.verticalBarEdge !== "none"
-          ? // The column's safe area already includes UIKit's search toolbar in this posture.
-            workspaceSearchBottomClearance({
-              bottomInset: rootMetrics.safeArea.bottom,
-              bottomBarInset: rootMetrics.bottomBarInset,
-              keyboardHeight,
-            }) -
-            16 +
-            8
-          : Math.max(
-              insets.bottom,
-              columnMetrics?.safeArea.bottom ?? 0,
-              (workspace?.bottomClearance ?? 0) - workspacePadding,
-            ) + 8
-      : floatingTabsEnabled && keyboardHeight === 0
-        ? Math.max(insets.bottom + 12, workspace?.bottomClearance ?? 0)
-        : Math.max(insets.bottom, fabTop ?? 0) + 12;
+  const bottom = deriveThreadUndoNoticeBottom({
+    platform: Platform.OS,
+    deviceType,
+    insetsBottom: insets.bottom,
+    columnSafeAreaBottom: columnMetrics?.safeArea.bottom,
+    rootMetrics,
+    duoBottomBarInset,
+    workspaceBottomClearance: workspace?.bottomClearance,
+    searchMode: threadsTab?.searchMode,
+    keyboardHeight,
+    floatingTabsEnabled,
+    fabTop,
+  });
   const reportClearance = (measuredHeight?: number) => {
     const height = measuredHeight ?? pillHeight.current;
     props.onClearanceChange(height === null ? 0 : bottom + height + 8);

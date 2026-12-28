@@ -604,6 +604,7 @@ const isPreviewInputSignal = (value: unknown): value is PreviewInputSignal => {
 const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function* (
   artifactDirectory: string,
   pictureInPicturePreloadPath: string,
+  passkeyPreloadPath: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
@@ -1877,6 +1878,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const windowCreated = (window: Electron.BrowserWindow): void => {
       window.webContents.setIgnoreMenuShortcuts(true);
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      const detachPopupPasskeys = passkeys.attachGuest(window.webContents);
+      window.webContents.once("destroyed", detachPopupPasskeys);
       window.webContents.on("before-input-event", (_event, input) => {
         syncMenuShortcuts(window.webContents, input);
       });
@@ -2033,7 +2036,17 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.setWindowOpenHandler((details) => {
           const action = previewWindowOpenAction(details);
           if (action === "popup") {
-            return { action: "allow", overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS };
+            return {
+              action: "allow",
+              overrideBrowserWindowOptions: passkeys.bridgeEnabled
+                ? {
+                    webPreferences: {
+                      ...POPUP_WINDOW_OPTIONS.webPreferences,
+                      preload: passkeyPreloadPath,
+                    },
+                  }
+                : POPUP_WINDOW_OPTIONS,
+            };
           }
           if (action === "deny") return { action: "deny" };
           if (action === "new-tab") {
@@ -4941,6 +4954,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const operations = yield* makeNativeOperations(
     environment.browserArtifactsDir,
     environment.path.join(environment.dirname, "preview-pip-preload.cjs"),
+    environment.path.join(environment.dirname, "preview-passkey-preload.cjs"),
   );
 
   return PreviewManager.of({
