@@ -3724,7 +3724,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         "refs/worktree",
         "refs/rewritten",
       ]);
-      const parents = ["refs", "refs/cocode", "refs/cocode/orchestration-v2"];
+      const checkpointParts = CHECKPOINT_REFS_PREFIX.split("/");
+      const parents = checkpointParts
+        .slice(0, -1)
+        .map((_, index) => checkpointParts.slice(0, index + 1).join("/"));
       for (const parent of parents) {
         const entries = yield* fileSystem
           .readDirectory(path.join(common, parent))
@@ -3746,7 +3749,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         if (!line || line.startsWith("#") || line.startsWith("^")) continue;
         const ref = line.slice(line.indexOf(" ") + 1);
         if (ref.startsWith(CHECKPOINT_REFS_PREFIX_SLASH)) continue;
-        // Match the same sibling as a loose ref. Asking Git for all of refs/cocode walks checkpoints.
+        // Match the same sibling as a loose ref. Asking Git for the checkpoint namespace walks checkpoints.
         const parent = parents.findLast((dir) => ref.startsWith(dir + "/"));
         if (!parent) return null;
         const name = ref.slice(parent.length + 1).split("/", 1)[0];

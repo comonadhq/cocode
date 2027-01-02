@@ -300,9 +300,10 @@ const seedImportedLegacyThread = (threadId: string) =>
   );
 
 const insertImportedLegacyEvent = (threadId: string, version: number) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql<{ readonly sequence: number }>`
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* EventStore.EventStoreV2;
+    const rows = yield* sql<{ readonly sequence: number }>`
       INSERT INTO orchestration_events (
         event_id, aggregate_kind, stream_id, stream_version, event_type,
         occurred_at, actor_kind, payload_json, metadata_json, application_event_version
@@ -310,8 +311,11 @@ const insertImportedLegacyEvent = (threadId: string, version: number) =>
         ${`${threadId}:${version}`}, 'thread', ${threadId}, ${version}, 'thread.message-appended',
         '2026-10-17', 'user', '{}', '{}', 1
       ) RETURNING sequence
-    `,
-  ).pipe(Effect.map((rows) => Option.getOrThrow(Arr.head(rows)).sequence));
+    `;
+    const sequence = Option.getOrThrow(Arr.head(rows)).sequence;
+    if (sequence > store.recent.head) store.recent.head = sequence;
+    return sequence;
+  });
 
 const latestSequence = Effect.flatMap(
   SqlClient.SqlClient,
@@ -2001,7 +2005,9 @@ it.layer(compactionReplayLayer)("ProjectionMaintenanceV2 and ProjectionReplay", 
 
       const importedV1ThreadId = "thread:maintenance-compact-v1-imported";
       const pendingV1ThreadId = "thread:maintenance-compact-v1-pending";
-      const insertV1Event = (streamId: string, version: number) => sql`
+      const eventStore = yield* EventStore.EventStoreV2;
+      const insertV1Event = (streamId: string, version: number) =>
+        sql<{ readonly sequence: number }>`
         INSERT INTO orchestration_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
@@ -2010,7 +2016,15 @@ it.layer(compactionReplayLayer)("ProjectionMaintenanceV2 and ProjectionReplay", 
           ${`event:v1:${streamId}:${version}`}, 'thread', ${streamId}, ${version},
           'thread.message-appended', ${nowIso}, 'user', '{}', '{}', 1
         )
-      `;
+        RETURNING sequence
+      `.pipe(
+          Effect.tap((rows) =>
+            Effect.sync(() => {
+              const sequence = rows[0]?.sequence ?? 0;
+              if (sequence > eventStore.recent.head) eventStore.recent.head = sequence;
+            }),
+          ),
+        );
       yield* insertV1Event(importedV1ThreadId, 1);
       yield* insertV1Event(importedV1ThreadId, 2);
       yield* insertV1Event(pendingV1ThreadId, 1);

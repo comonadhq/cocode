@@ -8760,14 +8760,18 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.isNotNull(before);
         yield* git(cwd, [
           "update-ref",
-          "refs/cocode/orchestration-v2/checkpoints/thread/turn",
+          `${ORCHESTRATION_CHECKPOINT_REFS_PREFIX}/thread/turn`,
           first,
         ]);
         assert.equal(yield* snapshot, before);
+        const checkpointNamespace = ORCHESTRATION_CHECKPOINT_REFS_PREFIX.slice(
+          0,
+          ORCHESTRATION_CHECKPOINT_REFS_PREFIX.lastIndexOf("/"),
+        );
         const customRefs = [
           "refs/custom/topic",
           "refs/cocode/review-guide/run/base",
-          "refs/cocode/orchestration-v2/custom/topic",
+          `${checkpointNamespace}/custom/topic`,
         ];
         for (const ref of customRefs) yield* git(cwd, ["update-ref", ref, first]);
         const loose = yield* snapshot;
@@ -8776,7 +8780,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.equal(yield* snapshot, loose);
         yield* git(cwd, [
           "update-ref",
-          "refs/cocode/orchestration-v2/checkpoints/thread/next",
+          `${ORCHESTRATION_CHECKPOINT_REFS_PREFIX}/thread/next`,
           first,
         ]);
         assert.equal(yield* snapshot, loose);

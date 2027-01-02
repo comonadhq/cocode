@@ -4249,13 +4249,13 @@ export const layer: Layer.Layer<
               ),
             );
             if (
-              from.model !== to.model &&
-              (isSwitch ||
-                (source?.modelSelection.model === from.model &&
-                  modelSelectionsEqual(
-                    { ...from, model: to.model, options: fromOptions ?? [] },
-                    { ...to, options: toOptions ?? [] },
-                  )))
+              isSwitch ||
+              (from.model !== to.model &&
+                source?.modelSelection.model === from.model &&
+                modelSelectionsEqual(
+                  { ...from, model: to.model, options: fromOptions ?? [] },
+                  { ...to, options: toOptions ?? [] },
+                ))
             ) {
               items.push(userItem);
             }

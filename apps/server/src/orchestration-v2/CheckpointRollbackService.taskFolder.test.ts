@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { ORCHESTRATION_CHECKPOINT_REFS_PREFIX } from "@cocode/shared/legacyNames";
 import {
   CommandId,
   EventId,
@@ -704,7 +705,12 @@ it.live("a failed rewind keeps edits made after an earlier rewind that could not
 
       // The first attempt's snapshot stays until a rewind succeeds.
       const preRewindFiles = thread
-        .run(folders.web, "for-each-ref", "--format=%(refname)", "refs/cocode")
+        .run(
+          folders.web,
+          "for-each-ref",
+          "--format=%(refname)",
+          ORCHESTRATION_CHECKPOINT_REFS_PREFIX,
+        )
         .pipe(
           Effect.map((refs) => refs.split("\n").filter((ref) => ref.includes("/pre-rewind"))),
           Effect.flatMap(Effect.forEach((ref) => thread.run(folders.web, "show", `${ref}:a.txt`))),
