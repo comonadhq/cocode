@@ -9,6 +9,7 @@ import {
   type ManagedPolicySummary,
 } from "@cocode/contracts/managedPolicy";
 import {
+  CHECKPOINT_TOO_LARGE_NOTICE,
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
 } from "@cocode/contracts/orchestrationV2";
@@ -50,6 +51,17 @@ export function runStopReasonLabel(reason: string, resolve: M = mSource): string
   return label === undefined ? reason : resolve(label);
 }
 
+/** Notices that are neither known nor a stop reason show as written. */
+export function systemNoticeLabel(message: string, resolve: M = mSource): string {
+  return message === CHECKPOINT_TOO_LARGE_NOTICE
+    ? resolve(
+        msg(
+          "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.",
+        ),
+      )
+    : runStopReasonLabel(message, resolve);
+}
+
 const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | Msg> = {
   connecting: msg({ context: "git clone stage" })`Connecting`,
   counting: msg("Counting objects"),
@@ -79,13 +91,6 @@ export function projectCloneProgressSummary(
 /** @public */
 export function managedUpdatesMessage(organization: string, resolve: M = mSource): string {
   return resolve(msg`${{ organization }} manages CoCode updates.`);
-}
-
-/** @public */
-export function managedNightlyDeniedMessage(organization: string, resolve: M = mSource): string {
-  return resolve(
-    msg`${{ organization }} manages CoCode updates. Only stable releases can be installed.`,
-  );
 }
 
 /** @public */
@@ -196,7 +201,7 @@ export function managedCapabilityDenial(
     : undefined;
 }
 
-export const backgroundCompactionDescription = msg`Prepare context while the agent works with ${{ providers: "Codex, Claude, Pi, OpenCode 1.x" }}. For ${{ openCode: "OpenCode 2.3.1+" }}, changes apply the next time CoCode starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.`;
+export const backgroundCompactionDescription = msg`Compact threads in the background to avoid pauses (${{ providers: "Codex, Claude, Pi, OpenCode" }}).`;
 
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string | Msg> = {
   default: msg("Use default"),

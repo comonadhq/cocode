@@ -67,6 +67,12 @@ export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   return channel === "nightly" || channel === "preview" ? channel : "stable";
 }
 
+/** A version for a short line: "0.1.19 nightly" rather than its date and build number. */
+export function shortReleaseVersion(version: string): string {
+  const channel = cliReleaseChannelOf(version);
+  return channel === "stable" ? version : `${version.slice(0, version.indexOf("-"))} ${channel}`;
+}
+
 /** The desktop update track a build belongs to. Preview builds have no feed and read as Stable. */
 export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";

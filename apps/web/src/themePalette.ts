@@ -932,27 +932,6 @@ export function parseThemeFile(value: unknown, resolve?: MessageResolver): Theme
   };
 }
 
-/** A copy of `theme` under `name` and the id it derives. The collection stays behind. */
-export function renameTheme(
-  theme: ThemeDefinition,
-  name: string,
-  resolve?: MessageResolver,
-): ThemeDefinition {
-  return parseThemeFile(
-    {
-      version: THEME_FILE_VERSION,
-      name,
-      appearance: theme.appearance,
-      colors: theme.colors,
-      ...parseThemeCss(theme),
-      ...(theme.variants ? { variants: theme.variants } : {}),
-      ...(theme.managed ? { managed: true } : {}),
-      ...(theme.syntax ? { syntax: theme.syntax } : {}),
-    },
-    resolve,
-  );
-}
-
 function canonicalizeThemeDefinition(theme: ThemeDefinition): ThemeDefinition {
   const canonical = canonicalizeSharedThemeDefinition(theme);
   return {

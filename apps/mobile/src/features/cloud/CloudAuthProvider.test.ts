@@ -5,13 +5,17 @@ import {
 } from "@cocode/client-runtime/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import type * as Exit from "effect/Exit";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import { afterEach, vi } from "vite-plus/test";
 
+import { launchIsSettled } from "../../lib/launchSettled";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { restoreCloudComposerDrafts } from "../../state/use-composer-drafts";
+import {
+  getComposerCloudAccountId,
+  restoreCloudComposerDrafts,
+} from "../../state/use-composer-drafts";
 import { setAgentAwarenessRelayTokenProvider } from "../agent-awareness/remoteRegistration";
 import { removeCloudEnvironments } from "./cloud-drafts";
 import { requestConnectOnboarding } from "./connectOnboarding";
@@ -21,6 +25,10 @@ import {
   createSupabaseAccountSource,
   deactivateCloudRelayAccount,
 } from "./cloudAccountService";
+
+vi.mock("react-native", () => ({
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
+}));
 
 vi.mock("./supabaseAuth", () => ({
   SupabaseAuthProvider: (props: { readonly children?: unknown }) => props.children,
@@ -48,6 +56,12 @@ vi.mock("../../connection/catalog", () => ({
   environmentCatalog: {
     removeRelayEnvironments: {},
   },
+}));
+
+vi.mock("expo-secure-store", () => ({
+  getItem: vi.fn(() => null),
+  setItem: vi.fn(),
+  deleteItemAsync: vi.fn(async () => undefined),
 }));
 
 vi.mock("./cloud-drafts", () => ({
@@ -148,6 +162,27 @@ describe("cloudAccountService", () => {
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
     );
+  });
+
+  it("removes another account's machines during the launch, before the list shows them", async () => {
+    vi.mocked(getComposerCloudAccountId).mockResolvedValueOnce("account-1");
+    vi.mocked(removeCloudEnvironments.run).mockReturnValueOnce(Effect.void);
+    relay.submit = ({ resolve }) => resolve(Exit.void);
+    const source = createSupabaseAccountSource();
+    using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
+
+    const activated = Promise.withResolvers<void>();
+    using _session = {
+      [Symbol.dispose]: appAtomRegistry.subscribe(managedRelaySessionAtom, (session) => {
+        if (session?.accountId === "account-2") activated.resolve();
+      }),
+    };
+
+    // Nothing in this test ends the launch.
+    source.emit({ id: "account-2", token: "token-2" }, true);
+    await activated.promise;
+    expect(launchIsSettled()).toBe(false);
+    expect(vi.mocked(removeCloudEnvironments.run).mock.calls[0]?.[1]).toBe("account-1");
   });
 });
 

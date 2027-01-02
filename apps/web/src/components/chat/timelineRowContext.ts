@@ -21,6 +21,7 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import type { CommandOutputView } from "@cocode/client-runtime/state/command-output";
 import type { WorkflowOpening } from "@cocode/client-runtime/state/subagentRuntime";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@cocode/shared/codexArtifactTemplates";
@@ -47,13 +48,16 @@ export interface TurnItemSource {
 }
 
 export interface TimelineRowSharedState {
+  stale: boolean;
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;
   onRespondToApproval:
     | ((requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => Promise<unknown>)
     | undefined;
-  onCiteAssistantText: ((citation: AssistantCitation) => boolean) | undefined;
+  onCiteAssistantText:
+    | ((citation: AssistantCitation, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | undefined;
   onAskAssistantTextInSideChat: ((citation: AssistantCitation) => boolean) | undefined;
   citationRequest: AssistantCitationTarget | null;
   /** Absent hides "Reply", as in the guest view. */
@@ -134,6 +138,9 @@ export interface TimelineRowActivityState {
 export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
+
+/** Rows, and entries of expanded tool groups, that the current text selection covers. */
+export const SelectedTimelineRowIdsCtx = createContext<ReadonlyArray<string>>([]);
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;

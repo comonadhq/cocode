@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Drives the real shell installer against a local GitHub fixture.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the real shell installer against a local HTTP fixture.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
@@ -272,6 +272,108 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         `#!/bin/sh\nexec '${path.join(home, "runtime/versions/1.2.3/cocode")}' "$@"\n`,
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// regression: #67749
+it.live("expands a home-relative COCODE_HOME the way the server does", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const cwd = path.join(root, "cwd");
+    const binDir = path.join(root, "bin");
+    yield* fs.makeDirectory(cwd);
+    const installed = yield* installOver({
+      root,
+      home: path.join(root, "cocode-data"),
+      binDir,
+      cwd,
+      env: { HOME: root, COCODE_HOME: "~/cocode-data" },
+    });
+    assert.equal(installed.exitCode, 0, installed.output);
+    assert.equal(
+      yield* fs.readFileString(path.join(binDir, "cocode")),
+      `#!/bin/sh\nexec '${path.join(installed.target, "cocode")}' "$@"\n`,
+    );
+    assert.deepEqual(yield* fs.readDirectory(cwd), []);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// regression: #66527
+it.live("keeps a desktop launcher that runs a newer build than the default channel", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const home = path.join(root, "home");
+    const binDir = path.join(root, "bin");
+    const link = path.join(binDir, "cocode");
+    const desktop = `#!/bin/sh
+if [ -n "$FORCE_COLOR" ] && [ -z "$NO_COLOR" ]; then printf '\\033[1mcocode\\033[0m '; else printf 'cocode '; fi
+echo 'v1.2.4-nightly.20261226.1'
+`;
+    yield* fs.makeDirectory(binDir, { recursive: true });
+    yield* fs.makeDirectory(path.join(home, "bin"), { recursive: true });
+    yield* fs.writeFileString(path.join(home, "bin/cocode"), desktop, { mode: 0o755 });
+    yield* fs.symlink(path.join(home, "bin/cocode"), link);
+    const server = NodeHttp.createServer((request, response) => {
+      if (request.url === "/releases/latest") {
+        response.writeHead(200).end("1.2.3\n");
+      } else {
+        response.writeHead(404).end();
+      }
+    });
+    yield* Effect.acquireRelease(
+      Effect.callback<void>((resume) => {
+        server.listen(0, "127.0.0.1", () => resume(Effect.void));
+      }),
+      () =>
+        Effect.callback<void>((resume) => {
+          server.closeAllConnections();
+          server.close(() => resume(Effect.void));
+        }),
+    );
+    const address = server.address();
+    if (address === null || typeof address === "string") return yield* Effect.die("no TCP address");
+    const baseEnv = {
+      HOME: root,
+      COCODE_VERSION: "",
+      COCODE_RELEASES_URL: `http://127.0.0.1:${address.port}/releases`,
+      FORCE_COLOR: "1",
+      NO_COLOR: "",
+    };
+    const result = yield* installOver({ root, home, binDir, env: baseEnv });
+    assert.equal(yield* fs.readFileString(link), desktop);
+    assert.equal(result.exitCode, 0, result.output);
+    assert.include(result.output, "it runs 1.2.4-nightly.20261226.1, newer than 1.2.3");
+
+    const chosen = yield* installOver({
+      root,
+      home,
+      binDir,
+      env: { ...baseEnv, COCODE_CHANNEL: "stable" },
+    });
+    assert.equal(chosen.exitCode, 0, chosen.output);
+    assert.equal(
+      yield* fs.readFileString(link),
+      `#!/bin/sh\nexec '${path.join(chosen.target, "cocode")}' "$@"\n`,
+    );
+
+    // A stable release is newer than its own nightlies.
+    yield* fs.writeFileString(
+      path.join(home, "bin/cocode"),
+      "#!/bin/sh\necho 'cocode v1.2.3-nightly.20261226.1'\n",
+      { mode: 0o755 },
+    );
+    yield* fs.remove(link);
+    yield* fs.symlink(path.join(home, "bin/cocode"), link);
+    const upgrade = yield* installOver({ root, home, binDir, env: baseEnv });
+    assert.equal(upgrade.exitCode, 0, upgrade.output);
+    assert.equal(
+      yield* fs.readFileString(link),
+      `#!/bin/sh\nexec '${path.join(upgrade.target, "cocode")}' "$@"\n`,
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.live(

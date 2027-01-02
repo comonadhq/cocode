@@ -19,11 +19,11 @@ export async function runCliCommand() {
   extendConnectionAttemptTimeout();
   if (command === "__remove-worktree-contents") {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
-    const [, , , worktree, mark, parent] = process.argv;
+    const [, , , worktree, mark, parent, staging] = process.argv;
     if (!worktree || !mark || !parent || !Number.isSafeInteger(Number(parent))) {
       throw new TypeError("Invalid worktree cleanup arguments");
     }
-    removeWorktreeContents(worktree, mark, Number(parent));
+    removeWorktreeContents(worktree, mark, Number(parent), staging);
   } else if (command === "__remove-rebuildable-folders") {
     const { removeRebuildableFolders } = await import("./vcs/worktreeContentsWorker.ts");
     const { text } = await import("node:stream/consumers");

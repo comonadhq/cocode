@@ -1,9 +1,24 @@
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as SchemaAST from "effect/SchemaAST";
 import type * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
+
+declare module "effect/Schema" {
+  namespace Annotations {
+    interface Annotations {
+      /** On an optional tool parameter: `null` means something other than omitting it, so advertise it. */
+      readonly advertiseNull?: boolean | undefined;
+      /**
+       * On an optional top-level tool parameter: only another environment's own services set it.
+       * It is decoded but never advertised, and a caller's value is not forwarded.
+       */
+      readonly linkOnly?: boolean | undefined;
+    }
+  }
+}
 
 type Json = unknown;
 type JsonObject = { [key: string]: Json };
@@ -134,14 +149,32 @@ const compact = (schema: Json, optional = false): Json => {
   return result;
 };
 
+/** The top-level parameters annotated `linkOnly`. */
+export const linkOnlyParameters = (tool: Tool.Any): ReadonlyArray<string> => {
+  const encoded = SchemaAST.toEncoded(tool.parametersSchema.ast);
+  if (!SchemaAST.isObjects(encoded)) return [];
+  return encoded.propertySignatures.flatMap(({ name, type }) =>
+    type.context?.annotations?.linkOnly === true ? [String(name)] : [],
+  );
+};
+
 /**
  * The input schema CoCode advertises for a tool. Drops JSON noise that every thread pays for:
  * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, and JSON-string fallbacks.
  * Nullable fields keep `null`. A tagged union of objects becomes one object.
  * An array-or-object map union advertises only the object map. Decoding still uses the full schema.
  */
-export const advertisedJsonSchema = (tool: Tool.Any) =>
-  compact(Tool.getJsonSchema(tool)) as ReturnType<typeof Tool.getJsonSchema>;
+export const advertisedJsonSchema = (tool: Tool.Any) => {
+  const schema = compact(Tool.getJsonSchema(tool)) as ReturnType<typeof Tool.getJsonSchema>;
+  const hidden = linkOnlyParameters(tool);
+  if (hidden.length === 0 || !Predicate.isObject(schema.properties)) return schema;
+  return {
+    ...schema,
+    properties: Object.fromEntries(
+      Object.entries(schema.properties).filter(([name]) => !hidden.includes(name)),
+    ),
+  };
+};
 
 const withoutNonStringEnums = (schema: Json): Json => {
   if (Array.isArray(schema)) return schema.map(withoutNonStringEnums);

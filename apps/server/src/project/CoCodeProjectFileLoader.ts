@@ -13,6 +13,8 @@ import {
 import { CoCodeProjectFileFromJson } from "@cocode/shared/cocodeProjectFile";
 import { LEGACY_PROJECT_FILE_NAME } from "@cocode/shared/legacyIdentity";
 
+import { projectFileProbe } from "../workspace/WorkspacePaths.ts";
+
 const decodeCoCodeProjectFileJson = Schema.decodeEffect(CoCodeProjectFileFromJson);
 
 export class CoCodeProjectFileLoadError extends Schema.TaggedError<CoCodeProjectFileLoadError>()(
@@ -32,8 +34,13 @@ export class CoCodeProjectFileLoadError extends Schema.TaggedError<CoCodeProject
 export class CoCodeProjectFileLoader extends Context.Service<
   CoCodeProjectFileLoader,
   {
-    /** Never fails; missing/unreadable/invalid files return none, with warnings for invalid files. */
-    readonly load: (workspaceRoot: string) => Effect.Effect<Option.Option<CoCodeProjectFile>>;
+    /**
+     * Missing/unreadable/invalid files return none, with warnings for invalid files. Fails only when
+     * the read timed out, because then the file may exist and callers must not cache its absence.
+     */
+    readonly load: (
+      workspaceRoot: string,
+    ) => Effect.Effect<Option.Option<CoCodeProjectFile>, CoCodeProjectFileLoadError>;
   }
 >()("cocode/project/CoCodeProjectFileLoader") {}
 
@@ -58,20 +65,21 @@ export const make = Effect.gen(function* () {
     const currentPath = path.join(workspaceRoot, COCODE_PROJECT_FILE_NAME);
     const legacyPath = path.join(workspaceRoot, LEGACY_PROJECT_FILE_NAME);
     const readFile = (filePath: string) =>
-      fileSystem.readFileString(filePath).pipe(
+      projectFileProbe(fileSystem.readFileString(filePath)).pipe(
         Effect.asSome,
         Effect.catchTags({
-          PlatformError: (error) =>
-            error.reason._tag === "NotFound"
-              ? Effect.succeedNone
-              : logCoCodeProjectFileLoadError(
-                  new CoCodeProjectFileLoadError({
-                    operation: "read",
-                    workspaceRoot,
-                    filePath,
-                    cause: error,
-                  }),
-                ).pipe(Effect.as(Option.none<string>())),
+          PlatformError: (error) => {
+            if (error.reason._tag === "NotFound") return Effect.succeedNone;
+            const failure = new CoCodeProjectFileLoadError({
+              operation: "read",
+              workspaceRoot,
+              filePath,
+              cause: error,
+            });
+            return error.reason._tag === "TimedOut"
+              ? Effect.fail(failure)
+              : logCoCodeProjectFileLoadError(failure).pipe(Effect.as(Option.none<string>()));
+          },
         }),
       );
     const current = yield* readFile(currentPath);

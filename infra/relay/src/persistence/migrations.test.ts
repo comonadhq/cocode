@@ -235,6 +235,11 @@ describe("relay migrations", () => {
                 "CREATE INDEX idx_relay_host_requests_address ON public.relay_host_requests USING btree (address_digest, created_at)",
             },
             {
+              name: "idx_relay_host_requests_approver",
+              definition:
+                "CREATE INDEX idx_relay_host_requests_approver ON public.relay_host_requests USING btree (approver_user_id) WHERE ((status)::text = 'approved'::text)",
+            },
+            {
               name: "idx_relay_host_requests_expires",
               definition:
                 "CREATE INDEX idx_relay_host_requests_expires ON public.relay_host_requests USING btree (expires_at)",
@@ -520,7 +525,7 @@ describe("relay migrations", () => {
                 "CREATE UNIQUE INDEX relay_sc_thread_capture_policies_pkey ON public.relay_sc_thread_capture_policies USING btree (account_id, environment_id, thread_key)",
             },
           ],
-          rewritten: [],
+          rewritten: [{ relname: "relay_delivery_attempts_pkey" }],
           publishedTimes: [
             {
               accountId: "account-a",

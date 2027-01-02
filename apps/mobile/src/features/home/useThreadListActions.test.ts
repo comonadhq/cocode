@@ -30,6 +30,8 @@ const state = vi.hoisted(() => ({
   archivedRefreshes: [] as string[],
   archiveActionCompleted: new Set<(outcome: "failed" | "refreshed") => void>(),
   scopes: new Map<string, Set<string>>(),
+  /** Environments of which a launch has only what the last one stored. */
+  configUnread: new Set<string>(),
   shells: [] as EnvironmentThreadShell[],
   requests: [] as {
     action: string;
@@ -107,8 +109,11 @@ vi.mock("../../state/use-composer-drafts", () => ({
   clearComposerDraft: (key: string) => state.clearedDrafts.add(key),
 }));
 vi.mock("../../state/session", () => ({
+  // A session is read later still than the config.
   readEnvironmentScope: (environmentId: string, scope: string) =>
-    !state.offline.has(environmentId) && state.scopes.get(environmentId)?.has(scope) === true,
+    !state.offline.has(environmentId) &&
+    !state.configUnread.has(environmentId) &&
+    state.scopes.get(environmentId)?.has(scope) === true,
   readEnvironmentScopeDenied: (environmentId: string, scope: string) =>
     state.scopes.get(environmentId)?.has(scope) !== true,
 }));
@@ -132,6 +137,9 @@ vi.mock("../settings/sharedContext/globalFlow", () => ({
     state.followUpPreviews.push(request);
   },
 }));
+vi.mock("../../state/startup-shells", () => ({
+  startupListSettingsAtom: "startup-list-settings",
+}));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
     set: (_atom: string, value: boolean) => {
@@ -153,7 +161,10 @@ vi.mock("../../state/atom-registry", () => ({
                 : atom === "queued-thread-keys" || atom === "pending-sync"
                   ? new Set<string>()
                   : new Map(
-                      [...state.scopes.keys()].map((environmentId) => [
+                      (atom === "startup-list-settings"
+                        ? [...state.configUnread]
+                        : [...state.scopes.keys()].filter((id) => !state.configUnread.has(id))
+                      ).map((environmentId) => [
                         environmentId,
                         {
                           environment: {
@@ -290,6 +301,7 @@ beforeEach(() => {
     [primaryEnvironmentId, new Set([AuthOrchestrationOperateScope])],
     [otherEnvironmentId, new Set<string>()],
   ]);
+  state.configUnread = new Set();
   state.requests = [];
   state.shells = [];
   state.dialogs = [];
@@ -331,6 +343,45 @@ describe("thread list operation permissions", () => {
     await confirm();
 
     expect(state.requests).toEqual([]);
+  });
+});
+
+describe("thread actions before a launch has read the config", () => {
+  const until = "2099-01-01T00:00:00.000Z";
+  const actionsSent = () => state.requests.map(({ action }) => action);
+
+  it("settles, snoozes and undoes both by what the last launch stored", async () => {
+    state.configUnread.add(primaryEnvironmentId);
+    const actions = useThreadListActions();
+    const thread = makeThread();
+    expect(await actions.settleThread(thread)).toBe(true);
+    expect(await actions.unsettleThread(thread)).toBe(true);
+    expect(await actions.snoozeThread(thread, until)).toBe(true);
+    expect(await actions.unsnoozeThread(thread)).toBe(true);
+    expect(await actions.settleThreads([thread])).toBe(1);
+    expect(await actions.unsettleThreads([thread])).toBe(1);
+    expect(await actions.snoozeThreads([thread], until)).toBe(1);
+    expect(await actions.unsnoozeThreads([thread])).toBe(1);
+    const triage = ["settle", "unsettle", "snooze", "unsnooze"];
+    expect(actionsSent()).toEqual([...triage, ...triage]);
+    expect(state.alerts).toEqual([]);
+
+    // The others can need more of the server than that.
+    expect(await actions.pinThread(thread)).toBe(false);
+    expect(await actions.setThreadAutoSettle(thread, false)).toBe(false);
+    expect(await actions.regenerateThreadTitle(thread)).toBe(false);
+    expect(actionsSent()).toHaveLength(8);
+    expect(state.alerts).toHaveLength(3);
+  });
+
+  it("refuses both for an environment that nothing is known about", async () => {
+    state.scopes.delete(primaryEnvironmentId);
+    vi.spyOn(state.scopes, "get").mockReturnValue(new Set([AuthOrchestrationOperateScope]));
+    const actions = useThreadListActions();
+    expect(await actions.settleThread(makeThread())).toBe(false);
+    expect(await actions.snoozeThread(makeThread(), until)).toBe(false);
+    expect(state.requests).toEqual([]);
+    expect(state.alerts).toHaveLength(2);
   });
 });
 
@@ -506,13 +557,20 @@ describe("thread action undo", () => {
     ]);
   });
 
-  it("restores pin placement and snooze after settling, only once", async () => {
+  it.each([
+    ["settleThread", "after the launch"],
+    ["settleThread", "before the config is read"],
+    ["settleThreads", "before the config is read"],
+  ] as const)("restores pin placement and snooze after %s, only once, %s", async (settle, when) => {
+    if (when !== "after the launch") state.configUnread.add(primaryEnvironmentId);
     const thread = makeThread({
       pinnedAt: "2026-09-02T00:00:00.000Z",
       pinOrderKey: "m",
       snoozedUntil: "2099-01-01T09:00:00.000Z",
     });
-    expect(await useThreadListActions().settleThread(thread)).toBe(true);
+    const actions = useThreadListActions();
+    if (settle === "settleThread") expect(await actions.settleThread(thread)).toBe(true);
+    else expect(await actions.settleThreads([thread])).toBe(1);
     const undo = readThreadUndoNotice()!.undo;
     expect(readThreadUndoNotice()?.action).toBe("Settled");
     await undo();

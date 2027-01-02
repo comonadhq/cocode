@@ -30,7 +30,15 @@ import { BRAND_ACCENT } from "@cocode/shared/brand";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { matchesKeybindingShortcut, resolveEventKeys } from "@cocode/shared/keybindings";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
-import { BrowserWindow, app, type Session, nativeImage, shell, webContents } from "electron";
+import {
+  BrowserWindow,
+  app,
+  type Session,
+  nativeImage,
+  shell,
+  webContents,
+  WebContentsView,
+} from "electron";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -83,6 +91,7 @@ import {
   RECORDING_INPUT_CHANNEL,
   RECORDING_CONTROLLER_CHANNEL,
   RECORDING_POINTER_CHANNEL,
+  REPORT_FOCUS_CHANNEL,
   START_PICK_CHANNEL,
   THUMB_PRESS_CHANNEL,
 } from "./GuestProtocol.ts";
@@ -469,6 +478,7 @@ const PAGE_FIRST_FORWARDED_COMMANDS: ReadonlySet<PreviewForwardedShortcut["comma
   "preview.zoomIn",
   "preview.zoomOut",
   "preview.resetZoom",
+  "terminal.toggle",
 ]);
 
 const decodePageShortcutKeys = Schema.decodeUnknownOption(
@@ -560,7 +570,7 @@ const isPreviewEditingShortcut = (input: Electron.Input, platform: NodeJS.Platfo
   const key = input.key.toLowerCase();
   // Option changes the DOM key for macOS Paste and Match Style (for example, to ◊).
   if (isMac && input.alt && input.shift && input.code === "KeyV") return true;
-  if (key === "v" && input.shift) return input.alt === isMac;
+  if (key === "v" && input.shift) return !input.alt || isMac;
   if (input.alt) return false;
   if (key === "z") return !input.shift || platform !== "win32";
   if (input.shift) return false;
@@ -852,6 +862,35 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         ),
       );
     });
+  // Wayland can withhold frame callbacks for the whole window. Chromium bypasses that wait
+  // for a captured window, but capturing a webview only counts for the guest. Emulate focus
+  // on an empty child view so the window counts as captured without changing the app's focus.
+  let releaseWaylandCapture: (() => void) | undefined;
+  const keepWaylandWindowDrawing = (window: BrowserWindow) => {
+    const view = new WebContentsView();
+    const capture = { contents: view.webContents, debugger: view.webContents.debugger };
+    const release = () => {
+      window.off("closed", release);
+      releaseWaylandCapture = undefined;
+      if (!capture.contents.isDestroyed()) capture.contents.close();
+    };
+    try {
+      view.setVisible(false);
+      window.contentView.addChildView(view);
+      capture.debugger.attach("1.3");
+      // An empty view has no document to acknowledge the command before it closes.
+      void capture.debugger
+        .sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
+        .catch(() => {
+          if (releaseWaylandCapture === release) release();
+        });
+      window.once("closed", release);
+      releaseWaylandCapture = release;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  };
   const setWindowBackgroundThrottling = Effect.fnUntraced(function* (
     window: BrowserWindow,
     enabled: boolean,
@@ -860,6 +899,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     yield* attempt({ operation: "frameCapture.setBackgroundThrottling" }, () =>
       holdBackgroundThrottlingOff(window.webContents, "frame-capture", !enabled),
     );
+    if (
+      hostPlatform === "linux" &&
+      app.commandLine.getSwitchValue("ozone-platform") === "wayland"
+    ) {
+      yield* attempt({ operation: "frameCapture.keepWaylandWindowDrawing" }, () => {
+        releaseWaylandCapture?.();
+        if (!enabled) keepWaylandWindowDrawing(window);
+      }).pipe(Effect.ignore({ log: "Warn" }));
+    }
   });
   const setFrameCaptureBackgroundThrottling = Effect.fnUntraced(function* (enabled: boolean) {
     const mainWindow = yield* Ref.get(mainWindowRef);
@@ -1832,6 +1880,18 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       );
     };
     const humanInput = (_event: unknown, rawSignal?: unknown): void => {
+      // Without a focused frame Chromium sends the guest's keys to the host window. An agent's press
+      // must not repair that: it would take the keyboard from whoever is typing in the app.
+      if (
+        isPreviewInputSignal(rawSignal) &&
+        rawSignal.kind === "pointer" &&
+        rawSignal.button <= 2 &&
+        !wc.isDestroyed() &&
+        wc.focusedFrame === null &&
+        browserHost.pressedLocally(wc)
+      ) {
+        wc.send(REPORT_FOCUS_CHANNEL);
+      }
       runFork(handleHumanInput(rawSignal));
     };
     // Chromium navigates the outermost WebContents (the host app) on thumb buttons, even from guest iframes.
@@ -1923,6 +1983,23 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           shiftKey: input.shift,
           altKey: input.alt,
         });
+      if (
+        hostPlatform !== "darwin" &&
+        input.type === "keyDown" &&
+        input.key === "F11" &&
+        !input.control &&
+        !input.meta &&
+        !input.shift &&
+        !input.alt &&
+        currentMainWindow &&
+        host === currentMainWindow.webContents &&
+        holdsKeyboardFocus(wc) &&
+        (input.isAutoRepeat || !forwarded || currentMainWindow.isFullScreen())
+      ) {
+        event.preventDefault();
+        if (!input.isAutoRepeat) currentMainWindow.setFullScreen(!currentMainWindow.isFullScreen());
+        return;
+      }
       if (forwarded && host) {
         // The page keeps these keys. Only the main-frame preload can report one it
         // left unhandled, so a focused iframe (e.g. Google Docs' input) keeps its own find or zoom.
@@ -2889,7 +2966,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             ...payload.strokes.map((target) => target.bounds),
           ];
           runFork(
-            capturePageWithRetry(
+            captureStillImage(
               { operation: "captureAnnotationScreenshot", tabId, webContentsId: wc.id },
               tabId,
               wc,

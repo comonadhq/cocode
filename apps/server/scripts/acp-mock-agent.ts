@@ -2,6 +2,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- standalone mock ACP agent reads fixture files synchronously.
 import * as NodeFS from "node:fs";
 
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Deferred from "effect/Deferred";
@@ -41,6 +42,18 @@ const newSessionErrorData =
         process.env.COCODE_ACP_NEW_SESSION_ERROR_DATA,
       );
 const promptResponseText = process.env.COCODE_ACP_PROMPT_RESPONSE_TEXT;
+const promptError =
+  process.env.COCODE_ACP_PROMPT_ERROR === undefined
+    ? undefined
+    : Schema.decodeSync(
+        Schema.fromJsonString(
+          Schema.Struct({
+            code: Schema.Number,
+            message: Schema.String,
+            data: Schema.optional(Schema.Unknown),
+          }),
+        ),
+      )(process.env.COCODE_ACP_PROMPT_ERROR);
 const initializeDelayMs = Number(process.env.COCODE_ACP_INITIALIZE_DELAY_MS ?? "0");
 const supportsSessionLifecycle = process.env.COCODE_ACP_SESSION_LIFECYCLE === "1";
 const supportsAcpMcp = process.env.COCODE_ACP_MCP_ACP === "1";
@@ -224,6 +237,10 @@ function modelState(): AcpCompat.SessionModelState {
 }
 
 const program = Effect.gen(function* () {
+  // While the load reply is delayed, send one more replay update this often, like a long history.
+  const loadReplayIntervalMs = yield* Config.Number("COCODE_ACP_LOAD_REPLAY_INTERVAL_MS").pipe(
+    Config.withDefault(0),
+  );
   const agent = yield* EffectAcpAgent.AcpAgent;
   const nativeCancelRequested = yield* Deferred.make<void>();
   const nativeCancelRelease = yield* Deferred.make<void>();
@@ -417,7 +434,22 @@ const program = Effect.gen(function* () {
         },
       });
       if (Number.isFinite(loadReplyDelayMs) && loadReplyDelayMs > 0) {
-        yield* Effect.sleep(`${loadReplyDelayMs} millis`);
+        if (loadReplayIntervalMs > 0) {
+          for (let sent = 0; sent * loadReplayIntervalMs < loadReplyDelayMs; sent++) {
+            yield* Effect.sleep(`${loadReplayIntervalMs} millis`);
+            writeJsonRpcNotification("session/update", {
+              _meta: { isReplay: true },
+              sessionId: requestedSessionId,
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                messageId: `mock-replay-${sent}`,
+                content: { type: "text", text: "replayed history" },
+              },
+            });
+          }
+        } else {
+          yield* Effect.sleep(`${loadReplyDelayMs} millis`);
+        }
       }
       sessionsLoading.delete(requestedSessionId);
       return { configOptions: configOptions() };
@@ -603,6 +635,14 @@ const program = Effect.gen(function* () {
 
       if (hangPromptForever) {
         return yield* Effect.never;
+      }
+
+      if (promptError !== undefined) {
+        return yield* new AcpError.AcpRequestError({
+          code: promptError.code,
+          errorMessage: promptError.message,
+          ...(promptError.data === undefined ? {} : { data: promptError.data }),
+        });
       }
 
       if (emitForeignSessionUpdates) {

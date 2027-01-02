@@ -22,7 +22,6 @@ import {
   type RelayHostRequest,
   type RelayListEnvironmentsResponse,
 } from "@cocode/contracts/relay";
-import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { deadlineAfter, secondTick } from "@cocode/client-runtime/clock";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
@@ -63,7 +62,7 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
     scheduler: managedRelayMutationScheduler,
     concurrency: {
       mode: "serial",
-      key: (input: { readonly accountId: string; readonly environmentId: EnvironmentId }) =>
+      key: (input: Parameters<typeof managedRelayQueryManager.deregisterEnvironment>[1]) =>
         input.accountId,
     },
     execute: (input, registry) => managedRelayQueryManager.deregisterEnvironment(registry, input),

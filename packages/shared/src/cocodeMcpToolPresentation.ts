@@ -110,6 +110,7 @@ export type CoCodeMcpToolSummaryAction =
   | "shared-context-propose"
   | "send-to-user"
   | "search-repo-prs"
+  | "status-update"
   | "tool-search";
 
 export interface CoCodeMcpToolDefinition {
@@ -456,6 +457,14 @@ const COCODE_MCP_TOOL_DEFINITIONS = {
     ["Organize", "Organizing", "Organized", "a thread"],
     "thread-organize",
   ),
+  cocode_captain_thread: tool(
+    ["Take over", "Taking over", "Took over", "a thread"],
+    "thread-organize",
+  ),
+  cocode_captain_thread_give_back: tool(
+    ["Give back", "Giving back", "Gave back", "a thread"],
+    "thread-organize",
+  ),
   cocode_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   cocode_thread_update: tool(
     ["Update", "Updating", "Updated", "CoCode thread metadata"],
@@ -508,6 +517,14 @@ const COCODE_MCP_TOOL_DEFINITIONS = {
   cocode_thread_import: tool(
     ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
+  ),
+  cocode_thread_delegation_claims: tool(
+    ["Update", "Updating", "Updated", "CoCode thread metadata"],
+    "thread-update",
+  ),
+  cocode_thread_captain_claim: tool(
+    ["Update", "Updating", "Updated", "CoCode thread metadata"],
+    "thread-update",
   ),
   cocode_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   cocode_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
@@ -563,6 +580,8 @@ const COCODE_MCP_TOOL_DEFINITIONS = {
   ask_questions: tool(["Ask", "Asking", "Asked", "questions"], "question-respond"),
   draft_issue_memories: tool(["Draft", "Drafting", "Drafted", "issue memories"], "list-issues"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  message_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  user_status_update: tool(["Update", "Updating", "Updated", "its status"], "status-update"),
   tool_search: tool(["Search", "Searching", "Searched", "CoCode tools"], "tool-search"),
 } satisfies Record<string, CoCodeMcpToolDefinition>;
 
@@ -651,6 +670,7 @@ const asSummaryInput = (input: unknown): SummaryInput | undefined =>
 /** Action tools present each call as the single-purpose tool its action replaced. */
 const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
   preview_act: (action) => `preview_${action}`,
+  cocode_captain_thread: (action) => `cocode_captain_thread_${action}`,
   cocode_queue: (action) => `cocode_queue_${action}`,
   cocode_pending_request: (action) => `cocode_pending_request_${action}`,
   cocode_thread_transfer: (action) =>
@@ -684,7 +704,8 @@ export function resolveCoCodeMcpToolDefinition(
   }
   if (
     name === "schedule_task" &&
-    (fields?.scheduledTaskId ?? asSummaryInput(fields?.args)?.scheduledTaskId) != null
+    ((fields?.scheduledTaskId ?? asSummaryInput(fields?.args)?.scheduledTaskId) != null ||
+      (fields?.truncated === true && fields.scheduledTaskUpdate === true))
   ) {
     return COCODE_MCP_TOOLS.update_scheduled_task!;
   }

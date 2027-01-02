@@ -19,6 +19,8 @@ declare module "vite-plus/test/browser" {
       width: number;
       height: number;
     }) => Promise<string>;
+    /** Defined in vite.config.ts. Turns the wheel where the mouse is. */
+    pointerWheel: (deltaY: number) => Promise<void>;
   }
 }
 

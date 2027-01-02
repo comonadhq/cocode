@@ -21,7 +21,7 @@ import * as GitLabSourceControlProvider from "./GitLabSourceControlProvider.ts";
 // source project only by `source_project_id`, never by a `source_project` path.
 it.effect("names a fork merge request's source project from real glab list output", () =>
   Effect.gen(function* () {
-    const branch = "feature/fork-work";
+    const branch = "feature/fork-work\u00a0";
     const mergeRequest = (iid: number, sourceProjectId: number) => ({
       id: 9000 + iid,
       iid,
@@ -53,7 +53,10 @@ it.effect("names a fork merge request's source project from real glab list outpu
               process: {
                 run: (input) =>
                   Effect.sync(() => {
-                    if (input.args[0] !== "api") return TestSourceControlHost.processOutput(output);
+                    if (input.args[0] !== "api") {
+                      expect(input.args).toContain(branch);
+                      return TestSourceControlHost.processOutput(output);
+                    }
                     apiCalls.push(input.args);
                     return TestSourceControlHost.processOutput(
                       input.args[1] === "projects/101"
@@ -110,56 +113,62 @@ it.effect("names a fork merge request's source project from real glab list outpu
 
 // glab resolves `:fullpath` from its own remote preference (upstream before origin), so a fork
 // checked out as origin gets merge requests created in upstream; GitManager must learn that.
-it.effect(
-  "[control:sync-fix-50115] reports that a fork as origin does not receive the merge requests glab creates",
-  () =>
-    Effect.gen(function* () {
-      const provider = yield* GitLabSourceControlProvider.make.pipe(
-        Effect.provide(
-          GitLabCli.layer.pipe(
-            Layer.provideMerge(
-              TestSourceControlHost.layer({
-                process: {
-                  run: (input) =>
-                    Effect.sync(() =>
-                      TestSourceControlHost.processOutput(
-                        input.args[0] === "api" && input.args[1] === "projects/:fullpath"
-                          ? JSON.stringify({
-                              id: 100,
-                              path: "repo",
-                              path_with_namespace: "group/repo",
-                              default_branch: "master",
-                            })
-                          : "",
-                      ),
-                    ),
-                },
-              }),
-            ),
-            Layer.provide(FileSystem.layerNoop({})),
-          ),
-        ),
-      );
-      const createsChangeRequestsIn = provider.createsChangeRequestsIn;
-      // Absent means the remote's own repository receives change requests.
-      const targetsFork =
-        createsChangeRequestsIn === undefined
-          ? true
-          : yield* createsChangeRequestsIn({
-              cwd: "/repo",
-              context: {
-                provider: {
-                  kind: SourceControlProviderKind.make("gitlab"),
-                  name: "GitLab",
-                  baseUrl: "https://gitlab.com",
-                },
-                remoteName: "origin",
-                remoteUrl: "https://gitlab.com/you/repo.git",
-              },
-              repository: "you/repo",
-            });
-      expect(targetsFork).toBe(false);
+it.effect.each([
+  {
+    name: "a fork as origin does not receive the merge requests glab creates",
+    project: JSON.stringify({
+      id: 100,
+      path: "repo",
+      path_with_namespace: "group/repo",
+      default_branch: "master",
     }),
+    expected: false,
+  },
+  // glab names the target again when it creates the merge request, so this answers nothing.
+  { name: "the target is unknown when its lookup fails", project: null, expected: null },
+])("[control:sync-fix-50115] reports that $name", ({ project, expected }) =>
+  Effect.gen(function* () {
+    const provider = yield* GitLabSourceControlProvider.make.pipe(
+      Effect.provide(
+        GitLabCli.layer.pipe(
+          Layer.provideMerge(
+            TestSourceControlHost.layer({
+              process: {
+                run: (input) =>
+                  Effect.sync(() =>
+                    TestSourceControlHost.processOutput(
+                      input.args[0] === "api" && input.args[1] === "projects/:fullpath"
+                        ? (project ?? "")
+                        : "",
+                    ),
+                  ),
+              },
+            }),
+          ),
+          Layer.provide(FileSystem.layerNoop({})),
+        ),
+      ),
+    );
+    const createsChangeRequestsIn = provider.createsChangeRequestsIn;
+    // Absent means the remote's own repository receives change requests.
+    const targetsFork =
+      createsChangeRequestsIn === undefined
+        ? true
+        : yield* createsChangeRequestsIn({
+            cwd: "/repo",
+            context: {
+              provider: {
+                kind: SourceControlProviderKind.make("gitlab"),
+                name: "GitLab",
+                baseUrl: "https://gitlab.com",
+              },
+              remoteName: "origin",
+              remoteUrl: "https://gitlab.com/you/repo.git",
+            },
+            repository: "you/repo",
+          });
+    expect(targetsFork).toBe(expected);
+  }),
 );
 
 const withRepository = <A, E>(

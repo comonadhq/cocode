@@ -15,7 +15,7 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
 } from "@cocode/contracts/auth";
-import type { GitRunStackedActionResult } from "@cocode/contracts/git";
+import type { GitRunStackedActionResult, VcsCreateRefResult } from "@cocode/contracts/git";
 import { sanitizeNewRefName } from "@cocode/shared/git";
 import * as Cause from "effect/Cause";
 import { type M, useMessages, msg } from "gt-react-native";
@@ -326,7 +326,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   };
 
   const onCreateSelectedThreadBranch = async (branch: string) => {
-    return runSelectedThreadGitMutation(
+    return runSelectedThreadGitMutation<VcsCreateRefResult, unknown>(
       "create_ref",
       m(msg("Creating branch")),
       async ({ thread, cwd }) => {

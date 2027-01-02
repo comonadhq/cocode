@@ -255,6 +255,13 @@ export const layer = Api.make(
         },
       },
     );
+    const connectProofRateLimit = yield* Cloudflare.RateLimit("CONNECT_PROOF_RATE_LIMIT", {
+      namespaceId: 1006,
+      simple: {
+        limit: EnvironmentConnector.CONNECT_PROOF_RATE_LIMIT.limit,
+        period: EnvironmentConnector.CONNECT_PROOF_RATE_LIMIT.periodSeconds,
+      },
+    });
     const hookInboxes = yield* HookInboxObject.HookInboxObject;
 
     const alchemyRuntimeContext: Alchemy.BaseRuntimeContext = yield* Cloudflare.Worker;
@@ -425,7 +432,10 @@ export const layer = Api.make(
         ),
       ),
     });
-
+    const layerConnectProofRateLimiter = Layer.succeed(
+      EnvironmentConnector.ConnectProofRateLimiter,
+      { allow: allowWith(connectProofRateLimit, "relay.connect.rate_limiter_failed_open") },
+    );
     const layerAgentActivityPublishRateLimiter = Layer.succeed(
       AgentActivityPublisher.AgentActivityPublishRateLimiter,
       {
@@ -439,7 +449,11 @@ export const layer = Api.make(
     const layerApp = Layer.merge(
       layerRelayApi.pipe(
         Layer.provide(
-          Layer.merge(layerHostRequestRateLimiter, layerAgentActivityPublishRateLimiter),
+          Layer.mergeAll(
+            layerHostRequestRateLimiter,
+            layerAgentActivityPublishRateLimiter,
+            layerConnectProofRateLimiter,
+          ),
         ),
       ),
       HookForwarder.layerApi.pipe(
@@ -478,6 +492,7 @@ export const layer = Api.make(
         retryDelay: "30 seconds",
         deadLetterQueue: fcmDeliveryDeadLetterQueue.queueName as unknown as string,
       },
+
       (stream) =>
         stream.pipe(
           Stream.withSpan("relay.fcm_delivery_queue.process_batch"),

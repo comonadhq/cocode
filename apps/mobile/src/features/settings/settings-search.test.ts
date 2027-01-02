@@ -22,7 +22,14 @@ const SECTIONS = [
       { id: "SettingsVoice", label: "Voice" },
     ],
   },
-  { title: "Code", rows: [{ id: "SettingsProjectOverview", label: "Projects" }] },
+  { title: "Preferences", rows: [{ id: "SettingsOrganization", label: "General" }] },
+  {
+    title: "Code",
+    rows: [
+      { id: "SettingsProjectOverview", label: "Projects" },
+      { id: "SettingsWorktrees", label: "Worktrees" },
+    ],
+  },
   {
     title: "Server settings",
     rows: [
@@ -58,6 +65,10 @@ describe("filterSettingsSections", () => {
     { query: "read aloud", expected: [["Interface", ["Voice"]]] },
     { query: "microphone", expected: [["Interface", ["Voice"]]] },
     { query: "agent credits", expected: [["Server settings", ["Source control & issues"]]] },
+    { query: "unarchive project", expected: [["Code", ["Projects"]]] },
+    { query: "automatic updates", expected: [["Server settings", ["Provider accounts"]]] },
+    { query: "status checks", expected: [["Server settings", ["Provider accounts"]]] },
+    { query: "compact idle threads", expected: [["Server settings", ["Provider accounts"]]] },
     {
       query: "server settings",
       expected: [["Server settings", ["Provider accounts", "Source control & issues"]]],
@@ -93,6 +104,8 @@ describe("filterSettingsSections", () => {
     { query: "your memory", expected: [["Connections", ["Shared context"]]] },
     { query: "suggestion", expected: [["Connections", ["Shared context"]]] },
     { query: "delete archive", expected: [["Connections", ["Shared context"]]] },
+    { query: "boring sidebar", expected: [["Preferences", ["General"]]] },
+    { query: "fast worktree checkout", expected: [["Code", ["Worktrees"]]] },
     { query: "zzzz", expected: [] },
   ])("$query", ({ query, expected }) => {
     expect(visible(query)).toEqual(expected);

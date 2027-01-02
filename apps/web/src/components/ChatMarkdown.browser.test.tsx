@@ -17,6 +17,7 @@ import { setMarkdownTaskChecked } from "@cocode/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { MarkdownFindContext } from "./chat/markdownFindContext";
 import { collectThreadFindRanges } from "./chat/threadFindHighlights";
+import { getSyntaxHighlighterPromise } from "../lib/syntaxHighlighting";
 import { markdownTree } from "../markdown/wordsHast";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
@@ -638,7 +639,7 @@ it("[control:sync-fix-53431-web] treats a thread link on the app's own origin as
       cwd={undefined}
       text={[
         "- [Hosted](https://code.comonad.co.uk/threads/env-1/thread-1)",
-        `- [Short](${origin}/env-1/thread-1)`,
+        `- [Short](${origin}/0b9f6c1e-3d52-4c7a-9e18-5f2a7d40c6b3/thread-1)`,
         `- [Canonical](${origin}/threads/env-1/thread-1)`,
         `- [Elsewhere](${otherPort.origin}/threads/env-1/thread-1)`,
       ].join("\n")}
@@ -649,6 +650,31 @@ it("[control:sync-fix-53431-web] treats a thread link on the app's own origin as
     (anchor) => anchor.textContent,
   );
   expect(webLinks).toEqual(["Elsewhere"]);
+});
+
+it("keeps a same-origin file link a web link when its first segment names no environment", async () => {
+  setup();
+  const origin = window.location.origin;
+  await using screen = await render(
+    <ChatMarkdown
+      cwd={undefined}
+      environmentId={EnvironmentId.make("env-1")}
+      text={[
+        `- [Download APK](${origin}/build-shelf/Reader-a1b2.apk)`,
+        `- [Manual](${origin}/build-shelf/manual)`,
+        "- [Elsewhere](https://files.example.test/build-shelf/manual)",
+      ].join("\n")}
+    />,
+  );
+  await expect.element(screen.getByText("Elsewhere")).toBeVisible();
+  const webLinks = [...screen.container.querySelectorAll("a[target=_blank]")].map((anchor) =>
+    anchor.getAttribute("href"),
+  );
+  expect(webLinks).toEqual([
+    `${origin}/build-shelf/Reader-a1b2.apk`,
+    `${origin}/build-shelf/manual`,
+    "https://files.example.test/build-shelf/manual",
+  ]);
 });
 
 it("[control:sync-fix-54101] keeps a relative workflow run link in the app instead of opening a new window", async () => {
@@ -747,6 +773,30 @@ describe("ChatMarkdown code block language", () => {
           ).size,
       )
       .toBeGreaterThan(1);
+  });
+
+  it("shows the first block of a language without hiding its text once the highlighter is loaded", async () => {
+    setup();
+    await getSyntaxHighlighterPromise("text");
+    const container = document.createElement("div");
+    let hidTheCode = false;
+    const observer = new MutationObserver(() => {
+      hidTheCode ||= container.querySelector("pre.invisible") !== null;
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    onTestFinished(() => observer.disconnect());
+
+    await using screen = await render(
+      <ChatMarkdown cwd="/tmp/project" text={"```elixir\nIO.puts(1)\n```"} />,
+      { container },
+    );
+
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector(".chat-markdown-shiki")?.textContent).toContain(
+        "IO.puts(1)",
+      ),
+    );
+    expect(hidTheCode).toBe(false);
   });
 });
 
@@ -1074,6 +1124,23 @@ describe("ChatMarkdown model mentions", () => {
     expect(buttonsLabelled(paragraph, "Model GPT-6.1. Show details")).toHaveLength(1);
     expect(buttonsLabelled(cell, "Model GPT-6.1. Show details")).toHaveLength(1);
     expect(cell.textContent).not.toContain("model:codex/gpt-6.1");
+  });
+
+  it("renders a model in curly quotes or before ’s as a chip and keeps the punctuation", async () => {
+    setup();
+    await using screen = await renderText(
+      "Ask “model:codex/gpt-6.1” for model:codex/gpt-6.1’s view.",
+      {
+        environmentId: EnvironmentId.make("models"),
+      },
+    );
+
+    const paragraph = screen.container.querySelector("p")!;
+    await vi.waitFor(() =>
+      expect(buttonsLabelled(paragraph, "Model GPT-6.1. Show details")).toHaveLength(2),
+    );
+    expect(paragraph.textContent).toMatch(/^Ask “.*” for .*’s view\.$/);
+    expect(paragraph.textContent).not.toContain("model:");
   });
 
   it("reclassifies chips only when the skills change, not on every renderer update", async () => {
@@ -1762,6 +1829,25 @@ describe("ChatMarkdown copy", () => {
       expect(pasted.querySelectorAll("table th, table td")).toHaveLength(cells);
     },
   );
+
+  it.each([
+    {
+      label: "a raw HTML image and the paragraph after it",
+      source: '<img alt="Shot" src="https://example.com/shot.png">\n\nText after',
+      text: "![Shot](https://example.com/shot.png)\n\nText after",
+    },
+    {
+      label: "a raw HTML image and the rule after it",
+      source: '<img alt="Shot" src="https://example.com/shot.png">\n\n---\n\nText after',
+      text: "![Shot](https://example.com/shot.png)\n\n---\n\nText after",
+    },
+  ])("keeps $label apart when copied", async ({ source, text }) => {
+    setup();
+    await using screen = await renderText(source);
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(screen.container);
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe(text);
+  });
 
   it("keeps a checkbox cell the selection ends at", async () => {
     setup();

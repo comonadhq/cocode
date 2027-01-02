@@ -1,13 +1,11 @@
 # Maintenance, power, and diagnostics
 
-Control how aggressively CoCode runs background checks, keep your computer awake while agents work, inspect server health, and analyze local trace files.
-
 ## Background activity and power
 
 Configure under **Settings → Maintenance** (per environment):
 
 - **Background activity**: Choose **Balanced**, **Performance**, or **Battery saver**—or expand **Advanced** to customize pausing on host lock / low-power / battery, **Git fetch interval**, and provider health check intervals.
-- **Keep awake while agents work** keeps the host awake during an agent turn or while a pull request watch waits for CI checks. A watch that waits only for a reviewer lets the host sleep.
+- **Keep awake while agents work**: Keeps the host awake during an agent turn, a background agent run, or a pull request watch waiting for CI checks. A watch that waits only for a reviewer lets the host sleep.
 - **Continue threads after restarts**: Automatically resumes supported active threads after an update, crash, or reboot ([details](./updating.md#continue-threads-after-restarts)).
 - **Provider update checks**: Enables checking for newer provider CLIs and updated model catalogs.
 - **Artifacts and logs / Delete now**: Manage disk cleanup ([Storage cleanup](./project-settings.md#storage-cleanup)) and database compaction ([Reclaim database space](./background-service.md#reclaim-database-space)).
@@ -52,3 +50,18 @@ cocode trace summary --since 2h --limit 50
 ```
 
 Pass `--base-dir <path>` (or set `COCODE_HOME`) for a non-default data directory.
+
+## Triage an issue
+
+Open the command palette (`Cmd/Ctrl+K`) → **Triage an issue**. Describe the problem in the new thread. The agent can inspect local logs and draft a bug report. Check for private details before sharing.
+
+If the app won't start or in-app triage fails, run:
+
+```sh
+npx @comonad/cocode triage
+# Or choose a specific CLI agent and model:
+npx @comonad/cocode triage --agent codex --model <model-id>
+npx @comonad/cocode triage --agent antigravity
+```
+
+Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; CoCode's managed ACP runtime does not include the standalone terminal CLI).

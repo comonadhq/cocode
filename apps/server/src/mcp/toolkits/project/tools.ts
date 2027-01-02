@@ -57,6 +57,7 @@ import * as CoCodeProjectFileLoader from "../../../project/CoCodeProjectFileLoad
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import * as LaunchNotices from "../../LaunchNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { LocalSharedHistoryOutcome } from "../localSharedHistory.ts";
 
@@ -121,7 +122,7 @@ const ProjectReadTool = Tool.make("cocode_project_read", {
 const ProjectCreateTool = Tool.make("cocode_project_create", {
   ...shared,
   description:
-    "Register a project folder. `createWorkspaceRootIfMissing` creates it; a registered folder is rejected. No `workspaceRoot`: makes a git repo from `title` with README, icon, first commit (`commitError` on failure; project still exists). Clone first with `cocode_project_clone` if needed.",
+    "Register a folder (`createWorkspaceRootIfMissing` creates it), not a registered one. No `workspaceRoot`: pass only `title`; makes a git repo with README (`commitError`: project still exists); set scripts after with `cocode_project_update`. Always set `defaultModelSelection` that way.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreatePayload.fields,
@@ -230,7 +231,11 @@ const ThreadLaunchTool = Tool.make("cocode_thread_launch", {
         description: "First prompt. Omit it and `attachments` for idle.",
       }),
     ),
-    attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
+    attachments: Schema.optional(
+      Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8)).annotate({
+        description: "Fresh cocode_attachment_prepare_upload ids, not sent ones.",
+      }),
+    ),
     outputSchema: Schema.optional(
       Schema.Record(Schema.String, Schema.Json).annotate({
         description: "As in `cocode_thread_send`. Needs `message`.",
@@ -244,9 +249,12 @@ const ThreadLaunchTool = Tool.make("cocode_thread_launch", {
       }),
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
-    delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    // A launch is a task of its parent. Only a captain's takeover has a claim.
+    delegatedFrom: Schema.optional(
+      OrchestrationV2DelegatedFrom.mapFields(Struct.omit(["claimId"])),
+    ).annotateKey({ linkOnly: true }),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
-    workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin).annotateKey({ linkOnly: true }),
   }),
   success: Schema.Struct({
     threadId: ThreadId,
@@ -255,10 +263,12 @@ const ThreadLaunchTool = Tool.make("cocode_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    next: Schema.optional(Schema.String),
   }),
   dependencies: [
     ...shared.dependencies,
     ThreadLaunchService.ThreadLaunchService,
+    LaunchNotices.LaunchNotices,
     ManagedProjectFolders.ManagedProjectFolders,
     CoCodeProjectFileLoader.CoCodeProjectFileLoader,
     GitVcsDriver.GitVcsDriver,

@@ -1,3 +1,4 @@
+import { AuthSourceControlWriteScope, mcpClientScopes } from "@cocode/contracts/auth";
 import type { ProjectId, ThreadId } from "@cocode/contracts/baseSchemas";
 import {
   IssueOperationError,
@@ -38,6 +39,21 @@ interface ResolvedTarget extends IssueRef {
   /** Present when resolving the URL already read the issue. */
   readonly issue?: IssueDetail;
 }
+
+/** An outside client changes a tracker only at a level whose approval needed that permission. */
+const requireTrackerWrite = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.flatMap(({ client }) =>
+    client === undefined || mcpClientScopes(client.access).includes(AuthSourceControlWriteScope)
+      ? Effect.void
+      : Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "Creating or changing issues needs an MCP client approved for full access. This client can still read them.",
+          }),
+        ),
+  ),
+);
 
 /** What the tools report from a thread shell; exported so the shape is testable without a layer. */
 function listThreadIssues(
@@ -308,6 +324,7 @@ const make = Effect.gen(function* () {
     ),
     create_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        yield* requireTrackerWrite;
         const scope = yield* requireNewIssueScope(input.projectId, input.scope);
         const created = yield* issues.create({
           ...scope,
@@ -326,6 +343,7 @@ const make = Effect.gen(function* () {
     ),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        yield* requireTrackerWrite;
         const target = yield* resolveTarget(input);
         yield* issues.comment({ ...refOf(target), body: input.body, audience: input.audience });
         return identityOf(target);
@@ -333,6 +351,7 @@ const make = Effect.gen(function* () {
     ),
     set_issue_state: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        yield* requireTrackerWrite;
         const target = yield* resolveTarget(input);
         yield* issues.setState({
           ...refOf(target),

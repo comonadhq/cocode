@@ -2,6 +2,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 vi.mock("./appInit", () => ({ startAppServices: () => ({ load: async () => {} }) }));
 vi.mock("./AppRoot", () => ({ AppRoot: () => null, MainRoot: () => null }));
+vi.mock("./cloud/publicConfig", () => ({
+  resolveCloudPublicConfig: () => ({}),
+  hasCloudPublicConfig: () => false,
+}));
 vi.mock("./i18n/runtime", () => ({ whenLocaleReady: async () => {} }));
 vi.mock("react-dom/client", () => ({ default: { createRoot: () => ({ render: () => {} }) } }));
 
@@ -34,4 +38,50 @@ it("reloads only once when a lazy chunk fails after every boot", async () => {
 
   expect(await bootThenFailLazyChunk(sessionStorage)).toHaveBeenCalledTimes(1);
   expect(await bootThenFailLazyChunk(sessionStorage)).not.toHaveBeenCalled();
+});
+
+it("releases the early hosted connection when the main module takes over", async () => {
+  vi.resetModules();
+  const main = Promise.withResolvers<{ startup: Promise<void> }>();
+  const started = Promise.withResolvers<void>();
+  const release = vi.fn();
+  const presentationsAtom = Symbol("presentationsAtom");
+  vi.doMock("./main", () => main.promise);
+  vi.doMock("./state/presentation", () => ({
+    environmentPresentations: { presentationsAtom },
+  }));
+  vi.doMock("./rpc/atomRegistry", () => ({
+    appAtomRegistry: {
+      mount(atom: unknown) {
+        expect(atom).toBe(presentationsAtom);
+        started.resolve();
+        return release;
+      },
+      dispose: vi.fn(),
+    },
+  }));
+  vi.stubEnv("VITE_HOSTED_APP_CHANNEL", "latest");
+  vi.stubEnv("VITE_HTTP_URL", "");
+  vi.stubEnv("VITE_WS_URL", "");
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), {
+      location: new URL("https://code.comonad.co.uk/env/thread"),
+    }),
+  );
+  try {
+    const { boot } = await import("./bootstrap");
+    await started.promise;
+    expect(release).not.toHaveBeenCalled();
+    main.resolve({ startup: Promise.resolve() });
+    await boot;
+    expect(release).toHaveBeenCalledOnce();
+  } finally {
+    main.resolve({ startup: Promise.resolve() });
+    vi.doUnmock("./rpc/atomRegistry");
+    vi.doUnmock("./state/presentation");
+    vi.doUnmock("./main");
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

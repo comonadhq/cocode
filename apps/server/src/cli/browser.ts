@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -24,6 +25,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
+import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
@@ -115,6 +117,15 @@ const installedBinary = Effect.fn("browserSetup.installedBinary")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = path.join(baseDir, "tools", toolDir);
+  if (toolDir === "chrome-headless-shell") {
+    // Shared homes can retain an older release. Check the one the server launches first.
+    const release = PreviewBrowser.previewBrowserRelease("linux", yield* HostProcess.Architecture);
+    if (release) {
+      const current = path.join(root, release.platform, release.version, executableName);
+      if (yield* fs.exists(current).pipe(Effect.orElseSucceed(() => false)))
+        return Option.some(current);
+    }
+  }
   for (const platform of yield* fs.readDirectoryEntries(root).pipe(
     Effect.map(directoryCandidateNames),
     Effect.orElseSucceed(() => []),
@@ -158,6 +169,32 @@ const fontAvailable = Effect.gen(function* () {
 }).pipe(Effect.withSpan("browserSetup.fontAvailable"));
 
 const FONT_PACKAGES = ["fontconfig", "fonts-liberation"];
+const SANDBOX_UNVERIFIED =
+  "Could not verify Chrome's sandbox. Try opening a browser tab as the CoCode server user.";
+
+// A profile on disk (even one loaded in a guest) doesn't prove the host permits Chrome's sandbox.
+const checkSandbox = Effect.fn("browserSetup.checkSandbox")(function* (
+  executable: string,
+  sudoUser: string | undefined,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const args = ["--headless", "--dump-dom", "about:blank"];
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      sudoUser ? "runuser" : executable,
+      sudoUser ? ["-u", sudoUser, "--", executable, ...args] : args,
+      { stdin: "ignore", forceKillAfter: "2 seconds" },
+    ),
+  );
+  const output = yield* child.all.pipe(Stream.decodeText(), Stream.mkString);
+  if (output.includes(PreviewBrowserHost.NO_SANDBOX_SIGNATURE)) {
+    return new PreviewBrowserHost.PreviewBrowserSandboxError({}).message;
+  }
+  const status = yield* child.exitStatus;
+  return status._tag === "Exited" && status.code === 0
+    ? "This host is ready for CoCode's browser."
+    : SANDBOX_UNVERIFIED;
+});
 
 const extensionsFlag = Flag.Boolean("extensions").pipe(
   Flag.withDescription(
@@ -193,28 +230,17 @@ const browserSetupCommand = Command.make("setup", {
         ...(includeFullChrome ? ["--extensions"] : []),
       ]);
       // Root, unless sudo came from another user, is likely the server's own account.
-      const rootWarning =
-        isRoot && (env.SUDO_USER ?? "root") === "root" && !PreviewBrowserHost.sandboxDisabled(env)
-          ? new PreviewBrowserHost.PreviewBrowserRootError().message
-          : undefined;
-
-      const restricted = yield* PreviewBrowserHost.usernsRestricted;
+      const sudoUser = isRoot && env.SUDO_USER !== "root" ? env.SUDO_USER : undefined;
+      const sandboxDisabled = PreviewBrowserHost.sandboxDisabled(env);
       // The kernel can lack a profile that is on disk, as on a host restored from an image,
       // and only root can read the loaded list, so root reloads it on every run.
+      const restricted = yield* PreviewBrowserHost.usernsRestricted;
       const needsProfile = isRoot ? restricted : yield* PreviewBrowserHost.sandboxBlocked;
       const needsFullChromeProfile = includeFullChrome
         ? isRoot
           ? restricted
           : yield* PreviewBrowserHost.fullChromeSandboxBlocked
         : false;
-      const reloadHint =
-        restricted && !isRoot
-          ? `\nIf the browser still reports a blocked sandbox, the AppArmor profile at ${
-              includeFullChrome
-                ? `${PreviewBrowserHost.APPARMOR_PROFILE_PATH} or ${PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH}`
-                : PreviewBrowserHost.APPARMOR_PROFILE_PATH
-            } is not loaded. To load it, run:\n\n  ${setupCommand}\n`
-          : "";
       const missingShell = Option.isSome(browser)
         ? yield* PreviewBrowserHost.missingLibraries(browser.value)
         : [];
@@ -225,17 +251,7 @@ const browserSetupCommand = Command.make("setup", {
       const needsFonts = !(yield* fontAvailable);
       const hasApt = yield* fs.exists("/usr/bin/apt-get").pipe(Effect.orElseSucceed(() => false));
 
-      if (!needsProfile && !needsFullChromeProfile && missing.length === 0 && !needsFonts) {
-        return yield* Console.log(
-          rootWarning ??
-            (Option.isSome(browser) || Option.isSome(fullChrome)
-              ? "This host is ready for CoCode's browser."
-              : "Chrome's sandbox is allowed here. CoCode's browser installs on first use; if it then reports missing libraries, run this again.") +
-              reloadHint,
-        );
-      }
-
-      if (!isRoot) {
+      if (!isRoot && (needsProfile || needsFullChromeProfile || missing.length > 0 || needsFonts)) {
         if (needsProfile) {
           yield* Console.log(
             `This host blocks the sandbox CoCode's browser runs in. Setup installs an AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows it.`,
@@ -262,7 +278,6 @@ const browserSetupCommand = Command.make("setup", {
       const installAppArmorProfile = Effect.fn("browserSetup.installAppArmorProfile")(function* (
         profilePath: string,
         profileBody: string,
-        label: string,
       ) {
         // An existing profile may carry an administrator's edits, so it is reloaded as is.
         const profileOnDisk = yield* fs.exists(profilePath).pipe(Effect.orElseSucceed(() => false));
@@ -279,9 +294,7 @@ const browserSetupCommand = Command.make("setup", {
         }
         yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", profilePath]);
         yield* Console.log(
-          profileOnDisk
-            ? `Reloaded the AppArmor profile at ${profilePath} that allows Chrome's sandbox for ${label}.`
-            : `Wrote and loaded the AppArmor profile at ${profilePath} that allows Chrome's sandbox for ${label}.`,
+          `${profileOnDisk ? "Reloaded" : "Wrote and loaded"} the AppArmor profile at ${profilePath}.`,
         );
       });
 
@@ -289,7 +302,6 @@ const browserSetupCommand = Command.make("setup", {
         yield* installAppArmorProfile(
           PreviewBrowserHost.APPARMOR_PROFILE_PATH,
           PreviewBrowserHost.APPARMOR_PROFILE,
-          "CoCode's browser",
         );
       }
 
@@ -297,7 +309,6 @@ const browserSetupCommand = Command.make("setup", {
         yield* installAppArmorProfile(
           PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH,
           PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE,
-          "CoCode's full Chrome browser",
         );
       }
 
@@ -357,7 +368,23 @@ const browserSetupCommand = Command.make("setup", {
         );
       }
 
-      yield* Console.log(rootWarning ?? "This host is ready for CoCode's browser.");
+      if (isRoot && !sudoUser && !sandboxDisabled) {
+        return yield* Console.log(new PreviewBrowserHost.PreviewBrowserRootError().message);
+      }
+      if (Option.isNone(browser)) {
+        return yield* Console.log(
+          "CoCode's browser installs on first use. If it then reports missing libraries, run this again.",
+        );
+      }
+      if (sandboxDisabled) {
+        return yield* Console.log("Chrome's sandbox is disabled in this environment.");
+      }
+      const result = yield* checkSandbox(browser.value, sudoUser).pipe(
+        Effect.scoped,
+        Effect.timeout("15 seconds"),
+        Effect.orElseSucceed(() => SANDBOX_UNVERIFIED),
+      );
+      yield* Console.log(result);
     }),
   ),
 );

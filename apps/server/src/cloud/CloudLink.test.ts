@@ -102,6 +102,7 @@ const makeEndpointRuntimeLayer = (
               protocol: "http2",
               origin: null,
               connectedOrConfiguredAt: Effect.succeed(0),
+              tunnelChanged: Effect.succeed(false),
             },
       ),
       readinessChanged: Stream.never,

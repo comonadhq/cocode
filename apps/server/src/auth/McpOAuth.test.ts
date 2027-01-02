@@ -1312,7 +1312,7 @@ it("matches loopback redirects on everything but the port, and https redirects e
 });
 
 it.effect(
-  "gives outside clients thread links that do not need CoCode Connect when a policy turns it off",
+  "gives outside clients issue access, and thread links without CoCode Connect when a policy turns it off",
   () => {
     const layerPolicy = ManagedPolicy.layerTest({
       schemaVersion: 1,
@@ -1345,10 +1345,9 @@ it.effect(
           }),
         ),
       );
-      const link = McpInvocationContext.threadLinkFor(
-        requirePresent(scope),
-        ThreadId.make("thread-1"),
-      );
+      const authenticated = requirePresent(scope);
+      expect(authenticated.capabilities.has("issues")).toBe(true);
+      const link = McpInvocationContext.threadLinkFor(authenticated, ThreadId.make("thread-1"));
       expect(link.startsWith("https://code.comonad.co.uk/")).toBe(false);
     }).pipe(
       Effect.provide(

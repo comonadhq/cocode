@@ -105,15 +105,16 @@ function makeEnvironmentLinks(
   overrides: Partial<EnvironmentLinks.EnvironmentLinks["Service"]> = {},
 ): EnvironmentLinks.EnvironmentLinks["Service"] {
   return {
-    upsert: () => Effect.void,
-    listDeliveryUsersForEnvironment: () =>
-      Effect.succeed([
-        {
-          userId: "dev:julius",
-          notificationsEnabled: true,
-          liveActivitiesEnabled: true,
-        },
-      ]),
+    upsert: () => Effect.succeed(true),
+    listDeliveryPreferences: (input) =>
+      Effect.succeed(
+        new Map(
+          input.environmentIds.map((id) => [
+            id,
+            { notificationsEnabled: true, liveActivitiesEnabled: true },
+          ]),
+        ),
+      ),
     listForUser: () => Effect.succeed({ environments: [], maxTunnels: 3 }),
     getForUser: () => Effect.succeed(null),
     getWithAllocationForUser: () => Effect.succeed(null),

@@ -1,3 +1,4 @@
+import { scopedSettingsAreMixed } from "@cocode/client-runtime/scoped-settings";
 import { EnvironmentAuthorizationError } from "@cocode/contracts/auth";
 import { EnvironmentId, ProjectId } from "@cocode/contracts/baseSchemas";
 import { ProviderInstanceId } from "@cocode/contracts/providerInstance";
@@ -24,7 +25,6 @@ import {
   planScopedSettingsClear,
   planScopedSettingsPatch,
   resolveScopedSettingsTargets,
-  scopedSettingsAreMixed,
   scopedSettingsSource,
   selectScopedSettingsEnvironments,
 } from "./scopedSettings";

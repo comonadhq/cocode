@@ -1479,6 +1479,7 @@ function ThreadRouteContent(
           branch: null,
           worktreePath: null,
           startFromOrigin: false,
+          ...(selectedThread.captain ? { captain: true } : {}),
         },
         m,
       ),
@@ -1627,7 +1628,10 @@ function ThreadRouteContent(
   const activityItems = threadActivityItems({
     agents:
       hasSubagents && !props.inspectorPresentation
-        ? { title: gt`Agents`, onPress: handleOpenAgentsInspector }
+        ? {
+            title: selectedThread?.captain ? gt`Threads` : gt`Agents`,
+            onPress: handleOpenAgentsInspector,
+          }
         : null,
     attachments: attachmentAccess.isSupported
       ? { title: gt`Attachments`, onPress: handleOpenAttachments }
@@ -1736,7 +1740,6 @@ function ThreadRouteContent(
         feedbackSubmissions={composer.feedbackSubmissions}
         onDismissFeedback={composer.dismissFeedback}
         pendingCreationMessage={selectedThreadCreation?.message ?? null}
-        pendingHandoff={composer.pendingHandoff}
         activityRun={composer.selectedThreadActivityRun}
         activeWorkStartedAt={
           creationState?.kind === "preparing" ||
@@ -1753,6 +1756,7 @@ function ThreadRouteContent(
         worktreeSetup={
           worktreeSetup
             ? {
+                environmentId: selectedThread.environmentId,
                 snapshot: worktreeSetup,
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),

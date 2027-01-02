@@ -7,6 +7,7 @@ import {
   newestCliReleaseVersion,
   type CliReleaseChannel,
 } from "@cocode/shared/cliRelease";
+import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -16,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Argument from "effect/cli/Argument";
+import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
@@ -105,7 +107,12 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
         Effect.timeoutOrElse({
           duration: RELEASE_INDEX_TIMEOUT,
           orElse: () =>
-            Effect.fail(new CliUpdateError({ reason: "Timed out listing cocode releases." })),
+            Effect.fail(
+              new CliUpdateError({
+                reason: "Timed out listing cocode releases.",
+                cause: new Cause.TimeoutError(),
+              }),
+            ),
         }),
       );
     const releases = yield* decodeReleaseIndex(body).pipe(
@@ -317,6 +324,12 @@ export const updateCommand = Command.make("update", {
               Layer.provide(ExternalLauncher.layer),
             ),
           ).pipe(Layer.provideMerge(ServerConfig.layer(config))),
+        ),
+        // Without a cause, the message is the whole story: print it, not a stack.
+        Effect.catchIf(
+          (error) => error._tag === "CliUpdateError" && error.cause === undefined,
+          (error) =>
+            Effect.fail(new CliError.UserError({ cause: error, userMessage: error.message })),
         ),
       );
     }),
@@ -588,6 +601,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
         (error) =>
           new CliUpdateError({
             reason: `cocode@${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
+            cause: error,
           }),
       ),
     );

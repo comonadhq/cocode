@@ -4,7 +4,9 @@ import {
   type FileTreeIcons,
 } from "@pierre/trees";
 import { COCODE_FILE_ICON_SPRITE, COCODE_PIERRE_ICONS } from "@cocode/shared/fileTreeIcons";
+import { INLINE_CODE_POSITION_PATTERN } from "@cocode/shared/markdownLinks";
 import { fileIconPathForMimeType } from "@cocode/shared/mediaPreview";
+import { fileBasename } from "@cocode/shared/path";
 
 import type { ContextChipAccentKind } from "~/lib/contextChipAccents";
 
@@ -67,16 +69,18 @@ export function resolvePierreIconForEntry(
 ): PierreIconResolution | null {
   if (kind === "directory") return null;
   const icon = resolveFileIcon(pathValue);
-  if (icon?.name === "file-tree-builtin-image" && icon.token === undefined)
-    return { ...icon, token: "image" };
   return icon?.token === "default" && mimeType
     ? resolveFileIcon(fileIconPathForMimeType(pathValue, mimeType))
     : icon;
 }
 
 function resolveFileIcon(pathValue: string) {
-  const icon = completeIconResolver.resolveIcon("file-tree-icon-file", pathValue);
-  // @pierre/trees reads extensions from plain objects, so `.constructor` resolves to Object.prototype.
+  // @pierre/trees only splits paths on `/` and reads extensions from plain objects
+  // (so `.constructor` resolves to Object.prototype).
+  const icon = completeIconResolver.resolveIcon(
+    "file-tree-icon-file",
+    fileBasename(pathValue).replace(INLINE_CODE_POSITION_PATTERN, ""),
+  );
   const token: unknown = icon?.token;
   return token === undefined || typeof token === "string"
     ? icon

@@ -6,18 +6,42 @@ import { describe, expect, it } from "vite-plus/test";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 
 import {
-  ProjectListEntriesInput,
-  ProjectListEntriesError,
   ProjectFaviconPath,
-  ReceivedProjectIcon,
-  StoredProjectIcon,
+  ProjectListEntriesError,
+  ProjectListEntriesInput,
+  ProjectListIgnoredFilesInput,
   ProjectReadFileError,
   ProjectReadFileInput,
   ProjectReadFileResult,
+  ProjectSearchContentsInput,
+  ProjectSearchEntriesInput,
   ProjectWriteFileError,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
+  ReceivedProjectIcon,
+  StoredProjectIcon,
 } from "./project.ts";
+
+effectIt("file and search requests keep the exact folder listed by the client", () => {
+  const cwd = "/workspace/subrepo ";
+  const file = { cwd, relativePath: "shared.txt" };
+  const search = { cwd, query: "shared", limit: 10 };
+  for (const [schema, input] of [
+    [ProjectReadFileInput, file],
+    [ProjectWriteFileInput, { ...file, contents: "edited" }],
+    [ProjectSearchEntriesInput, search],
+    [
+      ProjectSearchContentsInput,
+      { ...search, caseSensitive: false, wholeWord: false, useRegex: false },
+    ],
+    [ProjectListIgnoredFilesInput, { cwd }],
+  ] as const) {
+    const codec = Schema.toCodecJson(schema);
+    const wire = Schema.encodeSync(codec)(input);
+    assert.strictEqual(Schema.decodeSync(codec)(wire).cwd, cwd);
+    assert.throws(() => Schema.decodeSync(codec)({ ...input, cwd: "   " }));
+  }
+});
 
 describe("project RPC errors", () => {
   it("[control:sync-fix-53113-contract] keeps literal paths", () => {

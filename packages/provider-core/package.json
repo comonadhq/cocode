@@ -19,6 +19,7 @@
     "./server/instanceEnvironment": "./src/server/instanceEnvironment.ts",
     "./server/instanceIdentity": "./src/server/instanceIdentity.ts",
     "./server/lazyAdapter": "./src/server/lazyAdapter.ts",
+    "./server/listenerOwner": "./src/server/listenerOwner.ts",
     "./server/maintenance": "./src/server/maintenance.ts",
     "./server/maintenanceResolver": "./src/server/maintenanceResolver.ts",
     "./server/managedProvider": "./src/server/managedProvider.ts",
@@ -52,10 +53,7 @@
     "./server/threadTitleContext": "./src/server/threadTitleContext.ts",
     "./server/usage": "./src/server/usage.ts",
     "./server/usageLimits": "./src/server/usageLimits.ts",
-    "./server/SourceCapture": {
-      "types": "./src/server/SourceCapture.ts",
-      "import": "./src/server/SourceCapture.ts"
-    }
+    "./server/SourceCapture": "./src/server/SourceCapture.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

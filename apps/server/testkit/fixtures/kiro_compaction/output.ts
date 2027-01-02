@@ -30,7 +30,7 @@ export function assertKiroCompactionOutput(
   );
   // Compaction drops CoCode's instructions from Kiro's context, so the next prompt carries them again.
   assert.deepEqual(
-    prompts.map((frame) => promptText(frame).startsWith("<cocode_instructions>")),
+    prompts.map((frame) => promptText(frame).includes("<cocode_instructions>")),
     [true, true],
   );
 

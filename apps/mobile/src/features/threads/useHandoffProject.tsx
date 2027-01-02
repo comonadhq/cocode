@@ -1,4 +1,5 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { handoffTargetProjects } from "@cocode/client-runtime/handoff-request";
 import {
   getCloneDirectoryName,
   projectSubdirectory,
@@ -8,6 +9,7 @@ import type { EnvironmentId, ProjectId, TurnItemId } from "@cocode/contracts/bas
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import type { ThreadHandoffProjectChoice } from "@cocode/contracts/rpc";
 import { withoutRemoteUrlCredentials } from "@cocode/shared/cloneUrl";
+import { projectsWithRepository } from "@cocode/shared/repositoryProjects";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 
@@ -34,9 +36,7 @@ export function useHandoffProject(
   const mayClone = useEnvironmentScope(targetId ?? null, AuthSourceControlWriteScope);
   const mayCreate = useEnvironmentScope(targetId ?? null, AuthOrchestrationOperateScope);
   const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();
-  const synced = needsProject
-    ? projects.filter((project) => project.environmentId === targetId)
-    : [];
+  const synced = needsProject ? handoffTargetProjects(projects, targetId) : [];
   const candidates =
     needsProject && projectChoices
       ? [
@@ -44,11 +44,8 @@ export function useHandoffProject(
           ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
         ]
       : synced;
-  const key = source?.repositoryIdentity?.canonicalKey;
-  const matches =
-    key && !projectChoices
-      ? synced.filter((project) => project.repositoryIdentity?.canonicalKey === key)
-      : [];
+  const identity = source?.repositoryIdentity;
+  const matches = identity && !projectChoices ? projectsWithRepository(synced, identity) : [];
   const project =
     candidates.find(
       (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,

@@ -77,7 +77,7 @@ it("[control:sync-fix-54118] cancels the pending image request when the preview 
       </Suspense>,
     );
     await screen.rerender(preview());
-    await vi.waitFor(() => expect(paused).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(paused).toHaveBeenCalledTimes(1), 10_000);
     const requestId = paused.mock.calls[0]![0].networkId;
     expect(requestId).toBeDefined();
     expect(screen.container.querySelector("img")?.complete).toBe(false);

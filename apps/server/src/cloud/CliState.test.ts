@@ -24,6 +24,7 @@ import {
 } from "./config.ts";
 
 const persistedCloudLinkSecrets = [
+  CliState.CLOUD_CLI_LINK_REQUESTED_SECRET,
   CLOUD_LINK_REQUESTED,
   CLOUD_LINKED_USER_ID,
   RELAY_URL_SECRET,

@@ -157,6 +157,23 @@ it("[control:sync-fix-52562] advertises instanceId as a required string wherever
   }
 });
 
+it("tells agents which attachment ids cocode_thread_launch accepts", () => {
+  expect(
+    advertisedOptions(ProjectToolkit.tools.cocode_thread_launch, ["attachments"]),
+  ).toMatchObject({
+    description: expect.stringContaining("cocode_attachment_prepare_upload"),
+  });
+});
+
+it("advertises null for cocode_queue beforeRunId, which moves a queued message to the end", () => {
+  const schema = advertisedJsonSchema(ThreadToolkit.tools.cocode_queue) as {
+    properties: Record<string, unknown>;
+  };
+  expect(schema.properties.beforeRunId).toEqual({
+    anyOf: [{ type: "string" }, { type: "null" }],
+  });
+});
+
 it("advertises null for the nested model selection ids cocode_thread_import accepts as null", () => {
   expect(
     advertisedOptions(ProjectToolkit.tools.cocode_thread_import, ["modelSelection"]),

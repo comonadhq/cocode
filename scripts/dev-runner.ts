@@ -335,7 +335,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   const path = yield* Path.Path;
   // The server stores an explicit home's state in userdata, which for ~/.cocode is the live
   // install. Left implicit, dev state goes to ~/.cocode/dev.
-  const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".cocode");
+  const isLiveHome =
+    path.resolve(resolvedBaseDir) === path.resolve(yield* HostProcess.HomeDirectory, ".cocode");
   if (configuredBaseDir !== undefined && !isLiveHome) {
     output.COCODE_HOME = resolvedBaseDir;
   } else {

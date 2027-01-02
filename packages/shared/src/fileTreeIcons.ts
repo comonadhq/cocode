@@ -136,13 +136,19 @@ export const COCODE_FILE_ICON_SPRITE = `
   </symbol>
 </svg>`;
 
+// Pierre's built-in symbols use fill="currentColor" and take their color from `token`.
+// `RemappedIcon` does not type `token`, but Pierre's `remapEntryToIcon` spreads object entries at runtime.
+function builtInIcon<const Token extends string>(token: Token) {
+  return { name: `file-tree-builtin-${token}`, token } as const;
+}
+
 export const COCODE_PIERRE_ICONS = {
   set: "complete",
   colored: true,
   spriteSheet: COCODE_FILE_ICON_SPRITE,
   byFileName: {
-    "package.json": "file-tree-builtin-npm",
-    "tsconfig.json": "file-tree-builtin-typescript",
+    "package.json": builtInIcon("npm"),
+    "tsconfig.json": builtInIcon("typescript"),
     "agents.md": "cocode-file-icon-agents",
     "pnpm-lock.yaml": "cocode-file-icon-pnpm",
     "pnpm-lock.yml": "cocode-file-icon-pnpm",
@@ -167,13 +173,13 @@ export const COCODE_PIERRE_ICONS = {
     "rolldown.config.mts": "cocode-file-icon-rolldown",
     "rolldown.config.cjs": "cocode-file-icon-rolldown",
     "rolldown.config.cts": "cocode-file-icon-rolldown",
-    ".oxlintrc.jsonc": "file-tree-builtin-oxc",
-    "oxlint.config.ts": "file-tree-builtin-oxc",
-    "oxlint.config.mts": "file-tree-builtin-oxc",
-    ".oxfmtrc.json": "file-tree-builtin-oxc",
-    ".oxfmtrc.jsonc": "file-tree-builtin-oxc",
-    "oxfmt.config.ts": "file-tree-builtin-oxc",
-    "oxfmt.config.mts": "file-tree-builtin-oxc",
+    ".oxlintrc.jsonc": builtInIcon("oxc"),
+    "oxlint.config.ts": builtInIcon("oxc"),
+    "oxlint.config.mts": builtInIcon("oxc"),
+    ".oxfmtrc.json": builtInIcon("oxc"),
+    ".oxfmtrc.jsonc": builtInIcon("oxc"),
+    "oxfmt.config.ts": builtInIcon("oxc"),
+    "oxfmt.config.mts": builtInIcon("oxc"),
   },
   byFileExtension: {
     ...Object.fromEntries(
@@ -192,15 +198,26 @@ export const COCODE_PIERRE_ICONS = {
     pdf: "cocode-file-icon-pdf",
     doc: "cocode-file-icon-word",
     docx: "cocode-file-icon-word",
+    docm: "cocode-file-icon-word",
+    dotx: "cocode-file-icon-word",
+    dotm: "cocode-file-icon-word",
     odt: "cocode-file-icon-word",
     rtf: "cocode-file-icon-word",
     xls: "cocode-file-icon-spreadsheet",
     xlsx: "cocode-file-icon-spreadsheet",
+    xlsm: "cocode-file-icon-spreadsheet",
+    xltx: "cocode-file-icon-spreadsheet",
+    xltm: "cocode-file-icon-spreadsheet",
     ods: "cocode-file-icon-spreadsheet",
     csv: "cocode-file-icon-spreadsheet",
     tsv: "cocode-file-icon-spreadsheet",
     ppt: "cocode-file-icon-slides",
     pptx: "cocode-file-icon-slides",
+    pptm: "cocode-file-icon-slides",
+    ppsx: "cocode-file-icon-slides",
+    ppsm: "cocode-file-icon-slides",
+    potx: "cocode-file-icon-slides",
+    potm: "cocode-file-icon-slides",
     odp: "cocode-file-icon-slides",
     epub: "cocode-file-icon-epub",
     cs: "cocode-file-icon-csharp",
@@ -211,8 +228,8 @@ export const COCODE_PIERRE_ICONS = {
     ex: "cocode-file-icon-elixir",
     exs: "cocode-file-icon-elixir",
     hs: "cocode-file-icon-haskell",
-    heic: "file-tree-builtin-image",
-    heif: "file-tree-builtin-image",
+    heic: builtInIcon("image"),
+    heif: builtInIcon("image"),
     lhs: "cocode-file-icon-haskell",
     java: "cocode-file-icon-java",
     kt: "cocode-file-icon-kotlin",

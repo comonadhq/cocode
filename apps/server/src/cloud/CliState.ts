@@ -20,6 +20,12 @@ import {
 
 export const CLOUD_CLI_DESIRED_LINK_SECRET = "cloud-cli-desired-link";
 
+/**
+ * Set by a link command until the machine is linked. Without it, a start only renews the link it
+ * has, so it cannot undo a removal.
+ */
+export const CLOUD_CLI_LINK_REQUESTED_SECRET = "cloud-cli-link-requested";
+
 export type CliDesiredLinkMode = "managed" | "publish_only";
 
 const MANAGED_BYTES = new TextEncoder().encode("managed");
@@ -53,6 +59,7 @@ export const setCliDesiredCloudLink = Effect.fn("cloud.cli_state.set_desired")(f
     );
   } else {
     yield* secrets.remove(CLOUD_CLI_DESIRED_LINK_SECRET);
+    yield* secrets.remove(CLOUD_CLI_LINK_REQUESTED_SECRET);
     yield* secrets.remove(CLOUD_LINK_REQUESTED);
   }
 });
@@ -86,6 +93,7 @@ export const clearPersistedCloudLink = Effect.gen(function* () {
   yield* Effect.all(
     [
       secrets.remove(CLOUD_CLI_DESIRED_LINK_SECRET),
+      secrets.remove(CLOUD_CLI_LINK_REQUESTED_SECRET),
       secrets.remove(CLOUD_LINK_REQUESTED),
       secrets.remove(CLOUD_LINKED_USER_ID),
       secrets.remove(RELAY_URL_SECRET),

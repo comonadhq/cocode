@@ -164,8 +164,45 @@ describe("searchSettings", () => {
     expect(ids("confirmations")).toEqual(
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
+    expect(ids("display")).toEqual(
+      expect.arrayContaining(["usage-limits-show-used", "language", "time-format"]),
+    );
+    expect(ids("updates")).toEqual(
+      expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
+    );
+    const german = (message: string | Msg) =>
+      mSource(message) === "Background activity" ? "Hintergrundaktivität" : mSource(message);
+    for (const query of ["Background activity", "Hintergrundaktivität"]) {
+      expect(searchSettings(query, undefined, german).map((item) => item.id)).toEqual([
+        "background-activity",
+        "keep-awake-while-agents-work",
+        "git-fetch-interval",
+      ]);
+    }
+    expect(ids("microphone shortcut")).toContain("dictation-shortcut-mode");
+    expect(ids("recognition")).toEqual(
+      expect.arrayContaining([
+        "speech-translate-to-english",
+        "speech-silence-filtering",
+        "remove-filler-words",
+        "speech-streaming",
+        "speech-hardware",
+      ]),
+    );
     expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
     expect(ids("checkouts")).toContain("project-overview");
+    expect(ids("browsing")).toEqual(
+      expect.arrayContaining([
+        "browser-profiles",
+        "browser-default-profile",
+        "browser-link-target",
+        "browser-auto-show-floating-preview",
+        "browser-search-engine",
+        "browser-default-viewport",
+        "browser-default-zoom",
+        "browser-default-appearance",
+      ]),
+    );
   });
 
   it("shows the Secrets page in nav and search only when an environment enables secret providers", () => {
@@ -271,6 +308,7 @@ describe("searchSettings", () => {
       "auto-settle-merged-threads",
       "days-before-auto-settle",
       "linked-environments",
+      "fold-background-updates",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
@@ -329,19 +367,18 @@ describe("settings search targets", () => {
       targets
         .filter(({ scope }) => !isSettingsSearchScopeAvailable(scope, "all"))
         .map(({ id }) => id),
-    ).toEqual(["worktree-fast-checkout"]);
+    ).toEqual([]);
+    expect(
+      isSettingsSearchScopeAvailable(
+        requirePresent(getSettingsSearchTargetScope("worktree-fast-checkout")).scope,
+        "all",
+      ),
+    ).toBe(false);
     expect(
       targets
         .filter(({ scope }) => isSettingsSearchScopeAvailable(scope, "project"))
         .map(({ id }) => id),
-    ).toEqual([
-      "boring-sidebar",
-      "thread-group-tint",
-      "boring-sidebar-multiline",
-      "broadcast-mode",
-      "thread-popout-windows",
-      "keep-running-in-tray",
-    ]);
+    ).toEqual(["broadcast-mode", "thread-popout-windows", "keep-running-in-tray"]);
     expect(targets.every(({ scope }) => isSettingsSearchScopeAvailable(scope, "environment"))).toBe(
       true,
     );
@@ -499,6 +536,31 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
+  });
+
+  it("follows settings that left Labs and lists its hidden one only while shown", () => {
+    expect(movedSettingsPath("/settings/labs", "boring-sidebar")).toBe("/settings/general");
+    expect(movedSettingsPath("/settings/labs", "worktree-fast-checkout")).toBe(
+      "/settings/worktrees",
+    );
+    expect(movedSettingsPath("/settings/labs", "")).toBeNull();
+    expect(movedSettingsPath("/settings/labs", "guest-links")).toBeNull();
+
+    const found = (hiddenSettingsVisible: boolean) =>
+      searchSettings(
+        "fold background updates",
+        filterAvailableSettingsSearchItems({
+          hasCloudPublicConfig: false,
+          hasEnvironment: false,
+          hasProviderSettingsEnvironment: false,
+          canManageLocalBackend: false,
+          isWslSettingsRowVisible: false,
+          hasThreadAutoSettlement: false,
+          hiddenSettingsVisible,
+        }),
+      ).map((item) => item.id);
+    expect(found(false)).toEqual([]);
+    expect(found(true)).toEqual(["fold-background-updates"]);
   });
 
   it("[control:sync-writing-50172] opens commit and pull request writing targets from project and checkout scopes", () => {

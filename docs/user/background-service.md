@@ -24,9 +24,7 @@ Install the `cocode` CLI first ([Command line](./install.md#command-line)), then
 
 ## Local network access
 
-With CoCode Connect on, your signed-in desktop and mobile apps connect directly over your LAN or Tailscale when they can reach the host there, and through CoCode Connect otherwise. There is nothing to turn on. A Linux virtual machine opens only Tailscale by itself, because its other network can belong to a hosting provider. If it is on your own LAN, run `cocode up --lan`. Direct connections use plain HTTP, so on a network you don't trust, add `COCODE_HOST=127.0.0.1` to `service.env` to keep every connection inside CoCode Connect. Hosted `code.comonad.co.uk` always uses CoCode Connect.
-
-To pair devices over your LAN or tailnet without CoCode Connect, run `cocode up --lan` (sets `COCODE_LAN=true` in `service.env`), or `cocode up --no-lan` to stop. `COCODE_HOST` overrides `COCODE_LAN`.
+See [remote pairing](./remote-access.md#pair-over-a-lan-or-private-network). Linux VMs automatically expose only Tailscale for direct access. Use `cocode up --lan` to enable LAN or `cocode up --no-lan` to stop. On untrusted networks set `COCODE_HOST=127.0.0.1` in `service.env` to keep traffic inside Connect. It overrides `COCODE_LAN`.
 
 ## Configure the service environment
 
@@ -39,40 +37,14 @@ COCODE_HOST=127.0.0.1
 
 - `PATH`, `COCODE_HOME`, `COCODE_BOOT_SERVICE_UNIT`, and `COCODE_SERVICE_LAUNCHER_CONTEXT` cannot be overridden here.
 - Run `cocode service restart` after editing (and `chmod 600 ~/.cocode/service.env` if it holds secrets).
+- If an agent is missing, set **Settings → Providers → Command** to its absolute path on the host. After restarting, check `cocode service status` and refresh the provider.
 
-## Platform support
+## Keep running after logout
 
-- **Linux**: Requires systemd user services with lingering enabled so CoCode starts at boot and survives logout.
-- **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `cocode` path in `~/Library/LaunchAgents/uk.co.comonad.cocode.service.plist`.
+- **Linux**: Requires systemd user services with lingering enabled so CoCode starts at boot and survives logout. For memory pressure, run `cocode service protect` as your normal user, review the system changes before granting `sudo`, then run `cocode service restart` (remove with `cocode service protect --undo`).
+- **macOS**: Starts at login and stops at logout; stay logged in and lock the screen for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `cocode` path in `~/Library/LaunchAgents/uk.co.comonad.cocode.service.plist`.
 
-> Note: Signing out of CoCode Connect does not stop or uninstall the background service.
-
-## Keep the server responsive under memory pressure (Linux)
-
-On Linux, agents run at lower priority than the server, but heavy memory use can still trigger the OOM killer. Run as your normal user:
-
-```sh
-cocode service protect
-```
-
-It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `cocode service restart` for OOM-killer protection to take effect, or `cocode service protect --undo` to remove it.
-
-When the host is in trouble, the sidebar (or a pill at the bottom of the thread
-list on mobile) says so: **Low on memory** (this can happen before
-memory runs out), **Almost out of disk space** (where CoCode keeps its data and
-worktrees), or **Machine overloaded** (work waiting for a CPU or for the disk).
-A machine that is merely busy shows nothing. With several machines in trouble,
-one notice covers them all. On Linux the warning names the agents using the most
-memory or CPU, and you can force stop one there to free the machine for the
-rest. Their threads also show a warning icon in the thread list.
-
-You can hide the notice until the problem clears, for an hour, or until tomorrow
-(on mobile, swipe the pill away to hide it until the problem clears). Hiding
-lasts only on that device, and a different problem always shows. A notice hidden
-until the problem clears also shows again if the problem comes back later, or if
-no device was connected to that machine for a while. The thread warning icons
-stay. A machine running an older CoCode can't tell when a problem clears, so
-there only the timed choices are offered and a swipe hides the pill for an hour.
+When a host is in trouble, the sidebar (or a pill at the bottom of the thread list on mobile) warns of **Low on memory**, **Almost out of disk space**, or **Machine overloaded**. On Linux, the warning names the agents using the most memory or CPU so you can force stop one; you can hide the notice per device until the problem clears, for an hour, or until tomorrow.
 
 ## Troubleshooting
 
@@ -90,17 +62,9 @@ For CoCode Connect issues, see [CoCode Connect troubleshooting](./cocode-connect
 
 ## Reclaim database space
 
-CoCode automatically prunes old internal history while keeping conversations. To keep large databases small, turn on **Settings → Labs → Delete old tool calls** on each machine. Once its database passes 1 GiB, CoCode then permanently deletes tool calls, their output and reasoning that nobody has needed for a while:
+**Settings → Labs → Delete old tool calls** permanently removes older tool details and reasoning once the database passes 1 GiB, including inactive subagent output after two days and ordinary thread output after 30. Compaction can shorten older calls after two days. Messages, plans, checkpoints, and rendered pages remain, while screenshots in deleted tool calls also leave [Attachments](./attachments.md). Turn this off on each host to stop deletion; lost details stay lost and long outputs can still be truncated.
 
-- **Subagents:** after 2 days without activity. The parent thread keeps the prompt and the answer.
-- **Other threads:** after 30 days without activity.
-- **Compacted threads:** 2 days after a compaction, long tool input and output from before it goes. The calls stay with the start and end of a long input, and commands keep the last 2,000 characters of their output.
-
-Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats and anything a live fork still shows stay. Screenshots in the deleted tool calls also leave [Attachments](./attachments.md). Turning it off stops the deletion but does not bring anything back. The provider's own session files are separate and are not changed.
-
-With or without it, very long tool input and output is shortened when it is saved.
-
-Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
+Space returns gradually. **Settings → Maintenance → Reclaim** forces compaction and **stops running agents**. Older databases need this once before they shrink automatically.
 
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 

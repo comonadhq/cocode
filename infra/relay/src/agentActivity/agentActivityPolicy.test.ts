@@ -94,6 +94,82 @@ describe("shared agent activity policy", () => {
     expect(shouldAlertForActivity({ ...input, nowMs: 180_000 })).toBe(false);
   });
 
+  const hourMs = 60 * 60 * 1_000;
+
+  it("scopes Live Activity counts, priority and recent completions before limiting rows", () => {
+    const other = { ...state, environmentId: EnvironmentId.make("other") };
+    const finished = { ...other, phase: "completed" as const };
+    const activeStates = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...other,
+        threadId: ThreadId.make(String(i)),
+        phase: "waiting_for_input" as const,
+      })),
+      finished,
+      state,
+    ];
+    const scope = { environmentId: state.environmentId, nowMs: 0, terminalState: finished };
+    expect(makeAggregateState({ ...scope, activeStates })).toEqual(aggregate([state]));
+    expect(makeAggregateState({ ...scope, activeStates: [finished] })).toBeNull();
+    expect(aggregate(activeStates).activeCount).toBe(7);
+  });
+
+  it("drops expired rows from the aggregate", () => {
+    const fresh: RelayAgentActivityState = {
+      ...state,
+      threadId: ThreadId.make("thread-fresh"),
+      updatedAt: "1970-01-01T03:00:00.000Z",
+    };
+    const next = makeAggregateState({
+      activeStates: [state, fresh],
+      terminalState: null,
+      nowMs: 3 * hourMs,
+    });
+    expect(next?.activeCount).toBe(1);
+    expect(next?.activities).toMatchObject([{ threadId: "thread-fresh" }]);
+  });
+
+  it("still reports the terminal state when active rows have expired", () => {
+    const terminalState: RelayAgentActivityState = {
+      ...state,
+      phase: "completed",
+      updatedAt: "1970-01-01T03:00:00.000Z",
+    };
+    const next = makeAggregateState({
+      activeStates: [state],
+      terminalState,
+      nowMs: 3 * hourMs,
+    });
+    expect(next?.activeCount).toBe(0);
+    expect(next?.activities).toMatchObject([{ phase: "completed" }]);
+  });
+
+  it("keeps a recently finished thread visible as Done beside active agents", () => {
+    const active: RelayAgentActivityState = {
+      ...state,
+      threadId: ThreadId.make("thread-active"),
+      updatedAt: "1970-01-01T00:58:00.000Z",
+    };
+    const justCompleted: RelayAgentActivityState = {
+      ...state,
+      threadId: ThreadId.make("thread-done"),
+      phase: "completed",
+      updatedAt: "1970-01-01T00:59:00.000Z",
+    };
+    const next = makeAggregateState({
+      activeStates: [active, justCompleted],
+      terminalState: null,
+      nowMs: hourMs,
+    });
+    expect(next?.activeCount).toBe(1);
+    expect(next?.subtitle).toBe("Agent work in progress");
+    expect(next?.activities).toMatchObject([
+      { threadId: "thread-active", phase: "running" },
+      { threadId: "thread-done", phase: "completed", status: "Done" },
+    ]);
+    expect(next?.updatedAt).toBe("1970-01-01T00:59:00.000Z");
+  });
+
   it("keeps showing recently finished work when nothing is active and expires it after 15 minutes", () => {
     const lingeringCompleted: RelayAgentActivityState = {
       ...state,

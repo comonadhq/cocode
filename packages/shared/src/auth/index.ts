@@ -4,6 +4,7 @@ export {
   parseAllowedUserIds,
   readSupabasePublicConfig,
   COCODE_CLI_OAUTH_CLIENT_ID,
+  SUPABASE_AUTH_AUDIENCE,
   supabaseIssuerFromUrl,
   supabaseJwksUrlFromUrl,
   supabaseTokenEndpoint,

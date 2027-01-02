@@ -5,6 +5,7 @@ import { PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE } from "@cocode/contracts/preview
 import {
   createExtensionPopupStreamClient,
   createPreviewStreamClient,
+  previewStreamShortcutEditsInput,
   type PreviewStreamControl,
 } from "./serverBrowserStream.ts";
 
@@ -313,5 +314,16 @@ describe("extension popup stream", () => {
     expect(onGone).toHaveBeenCalledOnce();
     expect(onUnauthorized).not.toHaveBeenCalled();
     expect(client.send({ type: "close" })).toBe(false);
+  });
+});
+
+describe("previewStreamShortcutEditsInput", () => {
+  it.each([
+    { layout: "Russian", key: "я", code: "KeyZ", edits: true },
+    { layout: "Dvorak", key: "z", code: "Slash", edits: true },
+    { layout: "German", key: "y", code: "KeyZ", edits: false },
+  ])("finds undo by the $layout layout's Z ($key on $code)", ({ key, code, edits }) => {
+    const event = { key, code, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
+    expect(previewStreamShortcutEditsInput(event)).toBe(edits);
   });
 });
