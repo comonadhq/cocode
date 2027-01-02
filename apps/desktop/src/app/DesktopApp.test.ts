@@ -370,7 +370,8 @@ it.effect.each([false, true])(
       assert.isFalse(yield* shutdown.isComplete);
       yield* Deferred.succeed(releaseStops, undefined);
       yield* Deferred.await(historyStarted);
-      assert.include(events, "serve-retired");
+      if (stopDefect) assert.notInclude(events, "serve-retired");
+      else assert.include(events, "serve-retired");
       assert.isFalse(yield* shutdown.isComplete);
       yield* Deferred.succeed(releaseHistory, undefined);
       const result = yield* Fiber.await(app);

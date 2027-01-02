@@ -40,12 +40,21 @@ condition = "AND"
 targetRules = ["generic-api-key"]
 paths = [
   '''(^|/)apps/server/testkit/fixtures/claude_auto_mode/claude_transcript\.ndjson$''',
+  '''(^|/)apps/server/testkit/fixtures/claude_auto_mode_blocked/claude_transcript\.ndjson$''',
   '''(^|/)apps/server/testkit/fixtures/claude_auto_mode_unavailable/claude_transcript\.ndjson$''',
   '''(^|/)apps/server/testkit/fixtures/claude_background_mcp_task/claude_transcript\.ndjson$''',
   '''(^|/)apps/server/testkit/fixtures/claude_send_user_message/claude_transcript\.ndjson$''',
 ]
 regexTarget = "match"
 regexes = ['''^api_message_id":"msg_[A-Za-z0-9]+"$''']
+
+[[allowlists]]
+description = "AVX-512 SIMD intrinsic name in vendored zstd"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)apps/mobile/modules/cocode-zstd/Vendor/zstd/zstddeclib\.c$''']
+regexTarget = "secret"
+regexes = ['''^_mm512_srli_epi64$''']
 
 [[allowlists]]
 description = "Self-signed localhost TLS test private keys"

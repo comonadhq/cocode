@@ -96,12 +96,12 @@ describe("GitCafe repository page URLs", () => {
 
   it("reads repository URLs from commits, releases and list pages but not reserved paths", () => {
     for (const [pageUrl, expected] of [
-      ["https://git.cafe/pingdotgg/cocode/commits/main", "https://git.cafe/pingdotgg/t3code"],
-      ["https://git.cafe/pingdotgg/cocode/releases", "https://git.cafe/pingdotgg/t3code"],
-      ["https://git.cafe/pingdotgg/t3code#install", "https://git.cafe/pingdotgg/t3code"],
+      ["https://git.cafe/comonadhq/cocode/commits/main", "https://git.cafe/comonadhq/cocode"],
+      ["https://git.cafe/comonadhq/cocode/releases", "https://git.cafe/comonadhq/cocode"],
+      ["https://git.cafe/comonadhq/cocode#install", "https://git.cafe/comonadhq/cocode"],
       [
-        "https://alice:tok@staging.git.cafe:8443/pingdotgg/cocode/pulls/?state=open#top",
-        "https://alice:tok@staging.git.cafe:8443/pingdotgg/cocode",
+        "https://alice:tok@staging.git.cafe:8443/comonadhq/cocode/pulls/?state=open#top",
+        "https://alice:tok@staging.git.cafe:8443/comonadhq/cocode",
       ],
     ] as const) {
       expect(repositoryUrl(pageUrl), pageUrl).toBe(expected);

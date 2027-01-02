@@ -69,6 +69,7 @@ vi.mock("../state/entities", () => ({
     title: "Thread",
     branch: "main",
     worktreePath: null,
+    lineage: { rootThreadId: "thread", parentThreadId: null, relationshipToParent: null },
     runtime: null,
     latestRun: state.latestRun,
   }),

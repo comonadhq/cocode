@@ -295,14 +295,17 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
       document.dispatchEvent(pointer("pointermove", to.x + 5, to.y + 5));
       document.dispatchEvent(pointer("pointerup", to.x + 5, to.y + 5));
     });
-    await expect.element(page.getByRole("radio", { name: /Destination/ })).toBeChecked();
+    const picker = page.getByRole("dialog", { name: "Move to project…" });
+    await expect.element(picker).toBeVisible();
+    await expect.element(picker.getByRole("option", { name: /Destination/ })).toBeVisible();
+    expect(picker.getByRole("option").first().element().textContent).toContain("Destination");
   };
   await drop();
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(move).not.toHaveBeenCalled();
   await drop();
-  await page.getByRole("button", { name: "Move thread", exact: true }).click();
+  await page.getByRole("option", { name: /Destination/ }).click();
   await vi.waitFor(() =>
     expect(move).toHaveBeenCalledExactlyOnceWith(
       {

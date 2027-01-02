@@ -171,6 +171,12 @@ function setup(readSession: () => Promise<SessionResult> = async () => signedIn)
         Effect.map((lease) => ({
           ...lease,
           prepared: { ...lease.prepared, environmentId },
+          session: {
+            ...lease.session,
+            initialConfig: Effect.succeed(baseConfig),
+            subscribeServerConfig: () =>
+              Stream.make({ version: 1 as const, type: "snapshot" as const, config: baseConfig }),
+          },
         })),
       ),
   };

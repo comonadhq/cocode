@@ -106,7 +106,7 @@ describe("rows with separately loaded line counts", () => {
       environmentId: ENV_1,
       projectId: "project-1",
       host: "github.com",
-      repository: "pingdotgg/cocode",
+      repository: "comonadhq/cocode",
       number,
       additions,
       deletions,

@@ -89,10 +89,10 @@ describe("buildThreadActionItems", () => {
     run: async () => undefined,
   });
   const messageHit = (query: string): CommandPaletteActionItem => ({
-    ...action("phrase", "New build notes"),
+    ...action("phrase", "New release build notes"),
     threadContentMatch: { source: "assistant", snippet: "New build", query, quality: 1.25 },
   });
-  it("[control:sync-fix-50269-web] promotes a current phrase above partial titles once and leaves stale results in place", () => {
+  it("[control:sync-fix-50269-web] promotes a current phrase above non-phrase titles once and leaves stale results in place", () => {
     const listed = (query: string) =>
       filterCommandPaletteGroups({
         activeGroups: [],
@@ -101,19 +101,20 @@ describe("buildThreadActionItems", () => {
         query: "new build",
         threadSearchItems: [
           action("exact", "New build"),
-          action("partial", "New build notes"),
-          action("phrase", "New build notes"),
+          action("name-phrase", "New build notes"),
+          action("partial", "New release build"),
+          action("phrase", "New release build notes"),
         ],
         threadMessageItems: [messageHit(query), action("words", "Summary")],
       }).map((group) => [group.label, group.items.map((item) => item.value)]);
     expect(listed("new build")).toEqual([
-      ["Threads", ["exact"]],
+      ["Threads", ["exact", "name-phrase"]],
       ["In messages", ["phrase"]],
       ["Threads", ["partial"]],
       ["In messages", ["words"]],
     ]);
     expect(listed("new")).toEqual([
-      ["Threads", ["exact", "partial", "phrase"]],
+      ["Threads", ["exact", "name-phrase", "partial", "phrase"]],
       ["In messages", ["words"]],
     ]);
   });

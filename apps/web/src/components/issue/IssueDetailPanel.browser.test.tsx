@@ -74,6 +74,7 @@ const defaultDetail = vi.hoisted(() => ({
 const state = vi.hoisted(() => ({
   openLink: vi.fn(async () => {}),
   detail: null as IssueDetail | null,
+  detailVersion: 0,
   accountView: { kind: "signed-out" } as Record<string, unknown>,
   draftCalls: [] as Array<IssueMemoryDraftInput>,
   draftResponder: null as
@@ -158,14 +159,23 @@ vi.mock(import("~/state/issues"), async (original) => {
     }),
   );
   const allowed = Atom.make(true);
-  const liveDetailAtom = Atom.make(() => AsyncResult.success(state.detail ?? defaultDetail));
+  const makeDetailAtom = () => Atom.make(() => AsyncResult.success(state.detail ?? defaultDetail));
+  const detailAtoms = new Map<number, ReturnType<typeof makeDetailAtom>>();
+  const detailAtomFor = (version: number) => {
+    let atom = detailAtoms.get(version);
+    if (atom === undefined) {
+      atom = makeDetailAtom();
+      detailAtoms.set(version, atom);
+    }
+    return atom;
+  };
   return {
     ...actual,
     refreshIssueLists: state.refreshLists,
     issueEnvironment: {
       ...actual.issueEnvironment,
       detail: (({ input }: { input: { key: string } }) =>
-        input.key === "404" ? failedAtom : liveDetailAtom) as never,
+        input.key === "404" ? failedAtom : detailAtomFor(state.detailVersion)) as never,
       candidates: (() => candidatesAtom) as never,
       comment: { ...actual.issueEnvironment.comment, permissionAtom: () => allowed },
       update: { ...actual.issueEnvironment.update, permissionAtom: () => allowed },
@@ -211,6 +221,7 @@ function setDetail(next: IssueDetail) {
   state.controlResponder = null;
   state.accountView = { kind: "signed-out" };
   state.detail = next;
+  state.detailVersion += 1;
 }
 
 function setComments(comments: IssueDetail["comments"]) {
