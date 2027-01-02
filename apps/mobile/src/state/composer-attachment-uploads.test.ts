@@ -515,7 +515,7 @@ it("preserves local bytes and retries in the original environment after a foregr
     reason: expect.stringContaining("The network connection was lost."),
   });
   expect(composerAttachmentUploadBlockReason(sendInput())).toBe(
-    "Retry or remove the failed attachment",
+    "Check the connection and try again.",
   );
   expect(native.deleted).toEqual(["pending-1"]);
   expect(drafts.getComposerDraftSnapshot(draftKey).attachments[0]).toMatchObject({

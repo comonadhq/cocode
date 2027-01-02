@@ -91,7 +91,7 @@ const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.COCODE_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
 const nativePackage = new RegExp(
   `^(${[
-    "react-native(?:-gesture-handler|-keyboard-controller|-safe-area-context|-screens)?",
+    "react-native(?:-gesture-handler|-keyboard-controller|-nitro-modules|-reanimated|-safe-area-context|-screens)?",
     "@react-native-menu/menu",
     "@react-navigation/(?:native|elements)",
     "@sentry/react-native",

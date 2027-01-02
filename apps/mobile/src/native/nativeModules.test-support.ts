@@ -2,7 +2,15 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
-import { createContext, createElement, Fragment, type ReactNode, type Ref, use } from "react";
+import {
+  createContext,
+  createElement,
+  Fragment,
+  type ReactNode,
+  type Ref,
+  use,
+  useState,
+} from "react";
 
 interface HostProps {
   readonly ref?: Ref<HTMLDivElement>;
@@ -129,10 +137,12 @@ const stackAction = (type: string) => (name: string, params: object) => ({
 export const StackActions = { push: stackAction("PUSH"), replace: stackAction("REPLACE") };
 
 const DeviceContext = createContext({
+  animatedStyle: {},
   classStyles: {},
   colorScheme: "light",
   insets: { top: 0, right: 0, bottom: 0, left: 0 },
   navigation,
+  reducedMotion: false,
   route: { key: "screen", name: "Screen" },
   window: { width: 390, height: 844, scale: 3, fontScale: 1 },
 });
@@ -163,7 +173,37 @@ const nativeControls = {
 };
 export const requireNativeModule = () => nativeControls;
 export const requireOptionalNativeModule = () => null;
-export default Object.assign(() => null, { expoConfig: { extra: {} } });
+export const NitroModules = { hasHybridObject: () => false };
+const layoutAnimation = {
+  delay: () => layoutAnimation,
+  duration: () => layoutAnimation,
+  easing: () => layoutAnimation,
+  reduceMotion: () => layoutAnimation,
+  springify: () => layoutAnimation,
+  damping: () => layoutAnimation,
+  stiffness: () => layoutAnimation,
+};
+export const FadeIn = layoutAnimation;
+export const FadeOut = layoutAnimation;
+export const FadeInDown = layoutAnimation;
+export const FadeInUp = layoutAnimation;
+export const ReduceMotion = { System: "system", Always: "always", Never: "never" };
+export const Easing = {
+  in: <Fn>(fn: Fn) => fn,
+  out: <Fn>(fn: Fn) => fn,
+  inOut: <Fn>(fn: Fn) => fn,
+  cubic: nothing,
+  quad: nothing,
+  linear: nothing,
+};
+export const useReducedMotion = () => use(DeviceContext).reducedMotion;
+export const useAnimatedStyle = () => use(DeviceContext).animatedStyle;
+export const useSharedValue = <Value>(value: Value) => useState(() => ({ value }))[0];
+export const withTiming = <Value>(value: Value) => value;
+export const withSpring = <Value>(value: Value) => value;
+export const makeMutable = <Value>(value: Value) => ({ value, set: nothing });
+export const runOnJS = <Fn>(fn: Fn) => fn;
+export default Object.assign(() => null, { expoConfig: { extra: {} }, View });
 export const DeviceType = { PHONE: 1, TABLET: 2 };
 export const deviceType = DeviceType.PHONE;
 export const NetworkStateType = { NONE: "NONE", WIFI: "WIFI" };

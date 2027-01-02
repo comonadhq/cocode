@@ -75,7 +75,7 @@ describe("filterSettingsSections", () => {
     },
     {
       query: "accounts",
-      expected: [["Server settings", ["Provider accounts"]]],
+      expected: [["Server settings", ["Provider accounts", "Source control & issues"]]],
     },
     {
       query: "usage",
@@ -95,7 +95,7 @@ describe("filterSettingsSections", () => {
       query: "account",
       expected: [
         ["Connections", ["Profile"]],
-        ["Server settings", ["Provider accounts"]],
+        ["Server settings", ["Provider accounts", "Source control & issues"]],
       ],
     },
     { query: "topic", expected: [["Connections", ["Shared context"]]] },
@@ -103,7 +103,13 @@ describe("filterSettingsSections", () => {
     { query: "brief delivery", expected: [["Connections", ["Shared context"]]] },
     { query: "your memory", expected: [["Connections", ["Shared context"]]] },
     { query: "suggestion", expected: [["Connections", ["Shared context"]]] },
-    { query: "delete archive", expected: [["Connections", ["Shared context"]]] },
+    {
+      query: "delete archive",
+      expected: [
+        ["Connections", ["Shared context"]],
+        ["Code", ["Projects"]],
+      ],
+    },
     { query: "boring sidebar", expected: [["Preferences", ["General"]]] },
     { query: "fast worktree checkout", expected: [["Code", ["Worktrees"]]] },
     { query: "zzzz", expected: [] },

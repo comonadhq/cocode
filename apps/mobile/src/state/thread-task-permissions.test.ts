@@ -1171,7 +1171,7 @@ it.each(["cancelled", "expired"] as const)(
     expect(state.appendAttachments).toHaveBeenCalledWith("secondary:thread", [notes], {
       appendReference: true,
       insertion: { text: state.draft.text, start: end, end },
-      allOrNothing: false,
+      uncapped: true,
     });
     expect(state.appendAttachments).toHaveBeenCalledBefore(state.clearDraft);
     expect(state.clearDraft).toHaveBeenCalledWith(questionKey);
