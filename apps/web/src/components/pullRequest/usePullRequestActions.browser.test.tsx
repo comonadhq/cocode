@@ -377,13 +377,25 @@ it.each(["thread creation", "checkout preparation"])(
   "[control:sync-fix-52924] reports a failure during %s so the prompt link can offer checkout again",
   async (phase) => {
     setup();
+    const initial = useComposerDraftStore.getState();
+    using _drafts = {
+      [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
+    };
     if (phase === "thread creation") {
       state.newThread.mockRejectedValueOnce(new Error("no thread"));
     } else {
-      state.newThread.mockResolvedValueOnce({
-        draftId: DraftId.make("failed-checkout"),
-        threadId: ThreadId.make("failed-checkout"),
-      });
+      const draftId = DraftId.make("failed-checkout");
+      const threadId = ThreadId.make("failed-checkout");
+      const projectRef = {
+        environmentId: EnvironmentId.make("environment"),
+        projectId: ProjectId.make("project"),
+      };
+      useComposerDraftStore
+        .getState()
+        .setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), projectRef, draftId, {
+          threadId,
+        });
+      state.newThread.mockResolvedValueOnce({ draftId, threadId });
       state.prepareThread.mockResolvedValueOnce({
         _tag: "Failure",
         cause: Cause.fail(new Error("no checkout")),

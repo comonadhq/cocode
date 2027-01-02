@@ -3160,7 +3160,9 @@ describe("Attachments panel", () => {
     );
     await expect.element(tile("one.txt")).not.toBeInTheDocument();
     await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
-    await userEvent.keyboard("Show attachments");
+    await expect.element(page.getByRole("combobox")).toBeVisible();
+    await userEvent.fill(page.getByRole("combobox"), "Show attachments");
+    await expect.element(page.getByRole("option", { name: "Show attachments" })).toBeVisible();
     await userEvent.keyboard("{Enter}");
     await expect.element(tile("one.txt")).toBeVisible();
   });

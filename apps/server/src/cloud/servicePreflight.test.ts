@@ -157,7 +157,7 @@ it.each([
     "an unverified running launcher whose installed service starts a safe one",
     {
       runningLauncherVersion: null,
-      nextLauncherVersion: "0.1.18-nightly.20261223.6656",
+      nextLauncherVersion: "0.1.30",
       restartCommand: "cocode service restart",
     },
     "Run `cocode service restart`",

@@ -3058,6 +3058,7 @@ it.effect.each([
     name: "connection failure",
     stderr: "ssh: connect to host example.com port 22: Connection refused",
     expected: "could not reach the remote",
+    retryable: true,
   },
   {
     name: "missing remote",
@@ -3131,6 +3132,7 @@ it.effect.each([
     stderr:
       "fatal: unable to access 'https://example.com/repo.git/': Could not resolve host: example.com",
     expected: "could not reach the remote",
+    retryable: true,
   },
   {
     name: "unknown failure",

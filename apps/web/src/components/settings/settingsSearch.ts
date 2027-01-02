@@ -251,17 +251,13 @@ export function sourceControlHostSearchItems(
 > {
   return definitions.flatMap((definition) => {
     if (!definition.settings) return [];
-    const names = [
-      sourceControlProviderName(definition.kind),
-      ...(definition.searchKeywords ?? []),
-    ].join(" ");
+    const label = sourceControlProviderName(definition.kind, definition.label);
+    const names = [label, ...(definition.searchKeywords ?? [])].join(" ");
     const { credentials } = definition;
     return [
       {
         id: sourceControlHostSettingsSearchId(definition.kind),
-        title: credentials
-          ? msg`${{ label: sourceControlProviderName(definition.kind) }} accounts and token`
-          : msg`${{ label: sourceControlProviderName(definition.kind) }} credentials`,
+        title: credentials ? msg`${{ label }} accounts and token` : msg`${{ label }} credentials`,
         to: "/settings/source-control" as const,
         searchTerms: [
           credentials

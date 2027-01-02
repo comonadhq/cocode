@@ -989,15 +989,16 @@ describe("DesktopUpdates", () => {
   // regression: #20103 Squirrel.Mac renamed the app on a channel switch and could not relaunch it
   it.effect("keeps the installed macOS app name when installing an update", () => {
     const harness = makeHarness();
-    const statePath = `/tmp/cocode-desktop-updates-home-${process.pid}/Library/Caches/com.cocode.cocode.ShipIt/ShipItState.plist`;
     const staged = {
-      targetBundleURL: "file:///Applications/CoCode%20Code%20(Nightly).app/",
+      targetBundleURL: "file:///Applications/CoCode%20(Nightly).app/",
       launchAfterInstallation: false,
     };
-    harness.files.set(statePath, JSON.stringify({ ...staged, useUpdateBundleName: true }));
 
     return Effect.scoped(
       Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const statePath = `/tmp/cocode-desktop-updates-home-${process.pid}/Library/Caches/${environment.appUserModelId}.ShipIt/ShipItState.plist`;
+        harness.files.set(statePath, JSON.stringify({ ...staged, useUpdateBundleName: true }));
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
         harness.emit("update-downloaded", { version: "1.2.4" });
