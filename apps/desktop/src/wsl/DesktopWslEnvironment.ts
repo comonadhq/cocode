@@ -469,8 +469,11 @@ const formatNodePtyProbeFailureReason = (exitCode: number): string | null =>
 
 // Capture login-shell PATH because the server launches provider CLIs by name.
 const RESOLVED_PATH_LINE = `printf 'resolvedPath:%s\\n' "$PATH"`;
+// A profile can export a quoted `~`, which no shell expands.
+export const EXPAND_COCODE_HOME_LINE = `case "\${COCODE_HOME:-}" in "~" | "~/"*) COCODE_HOME="$HOME\${COCODE_HOME#"~"}" ;; esac`;
 // wsl.exe --exec skips the profile, so the server only sees a profile-exported COCODE_HOME if passed on.
-const COCODE_HOME_LINE = `printf 'cocodeHome:%s\\n' "\${COCODE_HOME:-}"`;
+const COCODE_HOME_LINE = `${EXPAND_COCODE_HOME_LINE}
+printf 'cocodeHome:%s\\n' "\${COCODE_HOME:-}"`;
 
 const NODE_PTY_PROBE_SCRIPT = (
   linuxServerDir: string,

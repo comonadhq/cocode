@@ -21,7 +21,6 @@
   "devDependencies": {
     "@cocode/provider-testing": "workspace:*",
     "@effect/vitest": "catalog:",
-    "@types/node": "catalog:",
-    "vite-plus": "catalog:"
+    "@types/node": "catalog:"
   }
 }

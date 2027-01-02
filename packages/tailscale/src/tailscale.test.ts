@@ -15,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -26,6 +27,8 @@ import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
 
 import {
+  disableOwnedTailscaleServe,
+  ensureTailscaleServe,
   inspectTailscaleServeRoute,
   manageTailscaleServe,
   TailscaleServeOwnership,
@@ -121,9 +124,9 @@ function layerMockSpawner(
 }
 
 describe("tailscale", () => {
-  it.effect("does not treat another CoCode server behind the Serve URL as this server", () =>
+  it.effect("tells this server from any other HTTPS answer on the Serve URL", () =>
     Effect.gen(function* () {
-      const answer = (environmentId: string) =>
+      const answerJson = (environmentId: string) =>
         HttpClient.make((request) =>
           Effect.succeed(
             HttpClientResponse.fromWeb(
@@ -138,14 +141,30 @@ describe("tailscale", () => {
             ),
           ),
         );
-      const probe = (served: string) =>
+      const probeWith = (client: HttpClient.HttpClient) =>
         probeTailscaleHttpsEndpoint({
           baseUrl: "https://desktop.example.ts.net",
           environmentId: "this-environment",
-        }).pipe(Effect.provideService(HttpClient.HttpClient, answer(served)));
+        }).pipe(Effect.provideService(HttpClient.HttpClient, client));
 
-      assert.isTrue(yield* probe("this-environment"));
-      assert.isFalse(yield* probe("another-environment"));
+      assert.equal(yield* probeWith(answerJson("this-environment")), "matched");
+      assert.equal(yield* probeWith(answerJson("another-environment")), "other-https");
+
+      // Headers alone prove HTTPS owns the port, even when the body never arrives.
+      const stalledBody = yield* Effect.forkScoped(
+        probeWith(
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(new ReadableStream({ start() {} }), { status: 200 }),
+              ),
+            ),
+          ),
+        ),
+      );
+      yield* TestClock.adjust(Duration.seconds(3));
+      assert.equal(yield* Fiber.join(stalledBody), "other-https");
     }),
   );
 
@@ -169,7 +188,7 @@ describe("tailscale", () => {
       },
     });
     assert.deepEqual(parseTailscaleServeRootHolders(status, 443, target), [
-      { ours: true },
+      { ours: true, host: "box.tailnet.ts.net" },
       { ours: false, loopback: { host: "::1", port: 4000 } },
     ]);
     assert.deepEqual(parseTailscaleServeRootHolders(status, 10000, target), [
@@ -187,6 +206,7 @@ describe("tailscale", () => {
       const status = yield* parseTailscaleStatus(tailscaleStatusJson);
       assert.deepEqual(status, {
         running: null,
+        stopped: false,
         magicDnsName: "desktop.tail.ts.net",
         tailnetIpv4Addresses: ["100.100.100.100"],
         httpsServeEnabled: null,
@@ -716,6 +736,182 @@ describe("tailscale", () => {
         yield* TestClock.adjust("750 millis");
         assert.isTrue(yield* Fiber.join(closing));
       }),
+    );
+
+    const layerSpawnerOwnership = (spawnerLayer: ReturnType<typeof layerMockSpawner>) =>
+      Layer.mock(TailscaleServeOwnership)({
+        publish: (route) =>
+          Effect.gen(function* () {
+            const status = yield* readTailscaleStatus;
+            yield* ensureTailscaleServe({
+              localHost: route.localHost,
+              localPort: route.localPort,
+              servePort: route.servePort,
+              status,
+            });
+            return {
+              kind: "owned" as const,
+              ownerId: "spawner-owned",
+              magicDnsName: status.magicDnsName?.toLowerCase() ?? "desktop.tail.ts.net",
+              servePort: route.servePort,
+              mount: route.mount ?? "/",
+              localHost: route.localHost,
+              localPort: route.localPort,
+            };
+          }).pipe(Effect.provide(spawnerLayer)),
+        release: (lease) =>
+          Effect.gen(function* () {
+            if (lease.kind === "borrowed") return "held-by-other" as const;
+            const status = yield* readTailscaleStatus.pipe(Effect.orElseSucceed(() => null));
+            if (status?.magicDnsName?.toLowerCase() !== lease.magicDnsName) {
+              return "held-by-other" as const;
+            }
+            yield* disableOwnedTailscaleServe({
+              servePort: lease.servePort,
+              target: { host: lease.localHost, port: lease.localPort },
+            });
+            return "closed" as const;
+          }).pipe(
+            Effect.provide(spawnerLayer),
+            Effect.orElseSucceed(() => "error" as const),
+          ),
+      });
+
+    // regression: #64479 - another Tailscale account has no routes, which looked like an empty port.
+    it.effect("manageTailscaleServe publishes only on the tailnet it was turned on for", () =>
+      Effect.gen(function* () {
+        let active = "home";
+        let switchTo: string | null = null;
+        let remembered: string | null = null;
+        // Open to the internet, as a hand-run `tailscale funnel` leaves it.
+        let funnel = true;
+        const served = new Set<string>(["home"]);
+        const spawnerLayer = layerMockSpawner((_command, args) => {
+          if (args[0] === "status") {
+            return { stdout: JSON.stringify({ Self: { DNSName: `desktop.${active}.ts.net.` } }) };
+          }
+          if (args[1] === "status") {
+            const web = {
+              [`desktop.${active}.ts.net:8443`]: {
+                Handlers: { "/": { Proxy: "http://127.0.0.1:3773" } },
+              },
+            };
+            const config = {
+              TCP: { "8443": { HTTPS: true } },
+              Web: web,
+              AllowFunnel: { [`desktop.${active}.ts.net:8443`]: funnel },
+            };
+            return { stdout: JSON.stringify(served.has(active) ? config : {}) };
+          }
+          active = switchTo ?? active;
+          switchTo = null;
+          if (args.at(-1) === "off") served.delete(active);
+          else {
+            served.add(active);
+            funnel = false;
+          }
+          return {};
+        });
+        const layer = Layer.mergeAll(
+          spawnerLayer,
+          Layer.mock(NetService.NetService, {}),
+          layerSpawnerOwnership(spawnerLayer),
+        );
+        const start = manageTailscaleServe({
+          localPort: 3773,
+          servePort: 8443,
+          tailnetStore: {
+            read: Effect.sync(() => remembered),
+            write: (tailnet) => Effect.sync(() => void (remembered = tailnet)),
+            forget: Effect.sync(() => void (remembered = null)),
+          },
+        }).pipe(Effect.provide(layer));
+
+        yield* Effect.gen(function* () {
+          assert.isTrue(yield* start);
+          assert.isFalse(funnel);
+          active = "work";
+          yield* TestClock.adjust("1 minute");
+          assert.deepEqual([...served], ["home"]);
+          active = "home";
+          served.clear();
+          yield* TestClock.adjust("30 seconds");
+          assert.deepEqual([...served], ["home"]);
+          served.clear();
+          switchTo = "work";
+          yield* TestClock.adjust("30 seconds");
+          assert.equal(active, "work");
+          assert.deepEqual([...served], []);
+          // Published there by hand, so not ours to remove.
+          served.add("work");
+          yield* TestClock.adjust("30 seconds");
+          assert.deepEqual([...served], ["work"]);
+          served.clear();
+          active = "home";
+          yield* TestClock.adjust("30 seconds");
+          active = "work";
+        }).pipe(Effect.scoped);
+
+        assert.isFalse(yield* start.pipe(Effect.scoped));
+        assert.deepEqual([...served], ["home"]);
+        assert.equal(remembered, "home.ts.net");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("manageTailscaleServe publishes under the new name after a machine rename", () =>
+      Effect.gen(function* () {
+        let machineName = "desktop.tail.ts.net";
+        let routeNames = ["desktop.tail.ts.net"];
+        let currentRoot: string | null = null;
+        let serveBgCalls = 0;
+        const spawnerLayer = layerMockSpawner((_command, args) => {
+          if (args[0] === "status") {
+            return { stdout: JSON.stringify({ Self: { DNSName: `${machineName}.` } }) };
+          }
+          if (args[1] === "status") {
+            return {
+              stdout:
+                currentRoot === null
+                  ? "{}"
+                  : JSON.stringify({
+                      TCP: { "8443": { HTTPS: true } },
+                      Web: Object.fromEntries(
+                        routeNames.map((name) => [
+                          `${name}:8443`,
+                          { Handlers: { "/": { Proxy: currentRoot } } },
+                        ]),
+                      ),
+                    }),
+            };
+          }
+          if (args.includes("--bg")) {
+            serveBgCalls += 1;
+            routeNames = [...new Set([...routeNames, machineName])];
+            currentRoot = "http://127.0.0.1:3773";
+          }
+          if (args[args.length - 1] === "off") {
+            currentRoot = null;
+          }
+          return { stdout: "" };
+        });
+        const layer = Layer.mergeAll(
+          spawnerLayer,
+          Layer.mock(NetService.NetService, {}),
+          layerSpawnerOwnership(spawnerLayer),
+        );
+        const scope = yield* Scope.make("sequential");
+        yield* manageTailscaleServe({ localPort: 3773, servePort: 8443 }).pipe(
+          Scope.provide(scope),
+          Effect.provide(layer),
+        );
+        machineName = "renamed.tail.ts.net";
+        yield* TestClock.adjust(Duration.seconds(30));
+        assert.deepEqual(routeNames, ["desktop.tail.ts.net", "renamed.tail.ts.net"]);
+
+        yield* TestClock.adjust(Duration.seconds(30));
+        assert.equal(serveBgCalls, 2, "a route under the current name is left alone");
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.scoped),
     );
 
     it("matches live Serve routes by exact hostname, mount, port, and target", () => {

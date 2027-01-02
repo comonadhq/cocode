@@ -1,10 +1,6 @@
 # Install CoCode
 
-CoCode runs coding agents on your computer (or server) and lets you control them from the desktop app, web app, or mobile app. Install CoCode on the machine where your agents will run first.
-
-## Requirements
-
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch CoCode first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+[Download the desktop app](https://code.comonad.co.uk/download) or install the CLI below on the computer with your code. For local use, choose **Skip for now** at CoCode Connect sign-in. On the Welcome page choose **Set up** for one [provider](#providers), install it if needed, and sign in. Choose **Start**, open a folder, and select [New thread](./thread-sidebar.md#start-a-thread).
 
 ## Access
 
@@ -36,11 +32,13 @@ curl -fsSL https://code.comonad.co.uk/install.sh | COCODE_ACCESS_TOKEN=<token> s
 token. It installs `cocode` to `~/.local/bin`. If that folder is not on your
 `PATH` yet, the installer says so and, for zsh, bash on Linux, and fish, prints
 a command to add it. If a `cocode` that the installer or the desktop app did not
-create is already there, it leaves that one alone and stops. It supports macOS
-on Apple silicon and Linux on x64 and arm64 with glibc. It does not support musl
-systems such as Alpine. Set `COCODE_VERSION` to pin an exact version.
-`cocode update` and the background service authenticate with the token from
-`cocode connect`, or with `COCODE_ACCESS_TOKEN`.
+create is already there, it leaves that one alone and stops. If the desktop app
+already set up a newer `cocode`, the script keeps it unless you set
+`COCODE_VERSION`. It supports macOS on Apple silicon and Linux on x64 and arm64
+with glibc. It does not support musl systems such as Alpine. Set
+`COCODE_VERSION` to pin an exact version. `cocode update` and the background
+service authenticate with the token from `cocode connect`, or with
+`COCODE_ACCESS_TOKEN`.
 
 | Task                          | Command                                                                     |
 | ----------------------------- | --------------------------------------------------------------------------- |
@@ -52,7 +50,7 @@ systems such as Alpine. Set `COCODE_VERSION` to pin an exact version.
 | Reclaim database space        | `cocode doctor` ([Details](./background-service.md#reclaim-database-space)) |
 | Uninstall                     | `cocode uninstall`                                                          |
 
-If `cocode` reports a server is already running, connect with `cocode pair` or pass a separate `--base-dir`. Run `cocode --help` for all commands.
+If `cocode` reports a server is already running, connect with `cocode pair` or pass a separate `--base-dir`. See the [CLI reference](./cli.md).
 
 ### npm
 
@@ -123,55 +121,29 @@ The iOS app is installed through TestFlight. The bundle id is `uk.co.comonad.coc
 
 ## Providers
 
-Open **Settings → Providers**, select the environment, and enable the providers you use. CoCode installs the CLI and saves the sign-in on the selected computer. The mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. Add and install providers on web or desktop. You can also use the [Welcome page](./welcome-page.md#agents) for Claude Code, Codex, and Antigravity.
+In **Settings → Providers**, select the environment running your agents and enable the providers you use. Choose **Add provider** for another account or custom endpoint (mark secret env vars as sensitive). If a CLI isn't on the server's `PATH`, set **Command** (or **Binary path**) to its absolute path on that machine. The mobile app lists each account once across environments—tap one, then an environment, to toggle it, sign in, or edit environment variables. You can also use **Set up** on the Welcome page for Claude Code, Codex, and Antigravity.
 
-| Provider           | Install and authenticate                                                                                                 | Guide                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| **Codex**          | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
-| **Claude**         | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
-| **Cursor**         | Sign in in Settings or install [Cursor CLI](https://cursor.com/cli) and run `agent login`.                               | [Cursor](./cursor.md)                     |
-| **Grok Build**     | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                         | [Grok](./providers-grok.md)               |
-| **Antigravity**    | Install the CLI and sign in with Google in Settings.                                                                     | [Antigravity](./providers-antigravity.md) |
-| **OpenCode**       | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
-| **Kiro**           | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                 | [Kiro](./providers-kiro.md)               |
-| **Pi**             | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                | [Pi](./providers-pi.md)                   |
-| **Muse Code**      | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                            | [Muse Code](./providers-muse.md)          |
-| **fx**             | Install [fx](https://fx.sh) and run `fx login`.                                                                          | [fx](./providers-fx.md)                   |
-| **GitHub Copilot** | Install `@github/copilot` and sign in from Settings.                                                                     | [GitHub Copilot](./providers-copilot.md)  |
-| **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → Show more**.                                                 | [ACP](./providers-acp.md)                 |
-
-- **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
-- **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update pinned mise installs manually).
-- **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive).
+| Provider           | Install and authenticate                                                                                                                | Guide                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Codex**          | **Set up** on the Welcome page installs [Codex CLI](https://developers.openai.com/codex/cli) and signs in, or run `codex login`.        | [Codex](./providers-codex.md)             |
+| **Claude**         | **Set up** on the Welcome page installs [Claude Code](https://claude.com/product/claude-code) and signs in, or run `claude auth login`. | [Claude](./providers-claude.md)           |
+| **Cursor**         | Enable Cursor and sign in in Settings, or set `CURSOR_API_KEY`.                                                                         | [Cursor](./cursor.md)                     |
+| **Grok Build**     | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                                        | [Grok Build](./providers-grok.md)         |
+| **Antigravity**    | **Set up** on the Welcome page installs Google's CLI (or the managed runtime) and signs in with Google.                                 | [Antigravity](./providers-antigravity.md) |
+| **OpenCode**       | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                                  | [OpenCode](./providers-opencode.md)       |
+| **Kiro**           | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                                | [Kiro](./providers-kiro.md)               |
+| **Pi**             | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                               | [Pi](./providers-pi.md)                   |
+| **Muse Code**      | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                                           | [Muse Code](./providers-muse.md)          |
+| **fx**             | Install [fx](https://fx.sh) and run `fx login`.                                                                                         | [fx](./providers-fx.md)                   |
+| **GitHub Copilot** | Install the [Copilot CLI](./providers-copilot.md) (`npm install -g @github/copilot`), then sign in from the Welcome page or Settings.   | [GitHub Copilot](./providers-copilot.md)  |
+| **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → More agents**.                                                              | [ACP](./providers-acp.md)                 |
 
 ### Provider check timeouts
 
-If a working CLI times out during CoCode's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
+If a working CLI times out, set `COCODE_CODEX_PROBE_TIMEOUT_MS=60000` on the server or in [`service.env`](./background-service.md#configure-the-service-environment) and restart. Replace `CODEX` with `CLAUDE`, `CURSOR`, `GROK`, `ANTIGRAVITY`, `KIRO`, `FX`, `PI`, `MUSE`, `OPENCODE`, `COPILOT`, or `ACP_REGISTRY`.
 
-```bash
-COCODE_CODEX_PROBE_TIMEOUT_MS=60000 COCODE_CLAUDE_PROBE_TIMEOUT_MS=60000 cocode serve
-```
+## Import projects and conversations
 
-| Provider       | Environment variable                   |
-| -------------- | -------------------------------------- |
-| Codex          | `COCODE_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude         | `COCODE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Cursor         | `COCODE_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity    | `COCODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Grok           | `COCODE_GROK_PROBE_TIMEOUT_MS`         |
-| Kiro           | `COCODE_KIRO_PROBE_TIMEOUT_MS`         |
-| fx             | `COCODE_FX_PROBE_TIMEOUT_MS`           |
-| Pi             | `COCODE_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code      | `COCODE_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode       | `COCODE_OPENCODE_PROBE_TIMEOUT_MS`     |
-| GitHub Copilot | `COCODE_COPILOT_PROBE_TIMEOUT_MS`      |
-| ACP Registry   | `COCODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+Open **Settings → Projects → Import projects and their threads** on the right environment, or **Settings → About → Welcome page → Open** (hosted `code.comonad.co.uk` skips the Welcome page and prompts you to sign in to CoCode Connect and run `cocode connect` on your computer instead). Choose **Review all** for Claude Code, Codex, and Pi sessions active in the last 30 days. Enable Pi under **Add more agents** first. For your home, Downloads, or temp directory, add the folder as a project first.
 
-## Next steps
-
-- [User guide index](./README.md): overview of how CoCode works.
-- [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
-- [Permission modes](./permission-modes.md): control when agents ask before acting.
-- [Remote access](./remote-access.md): connect from another device.
-- [Running in the background](./background-service.md): keep a host available.
-- [Updating CoCode](./updating.md): keep apps, servers, and providers up to date.
+Repeat for more than 100 conversations or 4 GiB per project. Import skips duplicates and inactive sessions older than 30 days. It also skips sessions over 4 GiB, 100,000 records, or 32 MiB of retained history. Imported threads keep the first prompt and recent messages (200 total), omitting attachments and tool activity. For an old CoCode database, see [V1 recovery](./updating.md#recover-v1-threads).

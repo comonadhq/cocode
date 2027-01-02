@@ -7,6 +7,7 @@ import type { CommandId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { ChatAttachment } from "@cocode/contracts/chatAttachment";
 import type { OrchestrationV2Command } from "@cocode/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import { extractedTextPath } from "../attachmentPaths.ts";
@@ -325,16 +326,35 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       }
     }
   }
-  const claim = yield* claimForThread({
-    threadId: command.threadId,
-    attachments: command.attachments ?? [],
-  }).pipe(Effect.result);
+  // Register cleanup as the claim completes. A live confirmation may cancel a
+  // retry before dispatch starts, or while it waits for the thread lock.
+  const claim = yield* Effect.acquireRelease(
+    claimForThread({
+      threadId: command.threadId,
+      attachments: command.attachments ?? [],
+    }),
+    (claimed, exit) => {
+      if (!Exit.hasInterrupts(exit) || claimed.claimedPaths.length === 0) return Effect.void;
+      // The stored message decides, not the receipt: a failed read must keep the files.
+      return Effect.gen(function* () {
+        const messageId =
+          command.type === "message.dispatch"
+            ? command.messageId
+            : (yield* threads.getThreadRecords(command.threadId, ["runs"], {
+                runIds: [command.runId],
+              })).runs[0]?.userMessageId;
+        const stored =
+          messageId === undefined
+            ? undefined
+            : (yield* threads.getMessagesById(command.threadId, [messageId])).get(messageId);
+        yield* releaseUnusedClaims(claimed.claimedPaths, stored?.attachments ?? []);
+      }).pipe(Effect.ignore({ log: "Warn" }));
+    },
+    { interruptible: true },
+  ).pipe(Effect.result);
   if (claim._tag === "Failure") {
     // A retry can lose access to the upload after the first send or edit committed its own copy.
-    if (
-      (command.type === "message.dispatch" || command.type === "queued-run.edit") &&
-      (yield* threads.hasReceipt(command.commandId))
-    ) {
+    if (yield* threads.hasReceipt(command.commandId)) {
       return yield* threads.dispatch(command);
     }
     return yield* claim.failure;
@@ -369,7 +389,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
           : Effect.void,
       ),
     );
-});
+}, Effect.scoped);
 
 export const retryPreparation = Effect.fn("ThreadMessageIntake.retryPreparation")(function* (
   command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.retry" }>,

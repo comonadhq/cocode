@@ -18,7 +18,7 @@ import { makeState, runPromise, test, WEB } from "./cocode.ts";
 
 const HOST = "github.scenario.invalid";
 const SCOPE = "scenario/demo";
-const HOME = `${COCODE_HOME}-github-issue-links`;
+const HOME = `${COCODE_HOME}/github-issue-links`;
 
 // Install only on the isolated server. The real GitHub adapter still builds and decodes requests.
 const upstream = String.raw`

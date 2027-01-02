@@ -96,6 +96,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   connectionProbe: Schema.optionalKey(Schema.Boolean),
   /** A DPoP session from a pairing link renews at /oauth/token; pair with a bearer where absent. */
   accessTokenRenewal: Schema.optionalKey(Schema.Boolean),
+  /** During a CoCode Connect outage, a CoCode Connect session renews at /oauth/token with a live account sign-in. */
+  connectSessionRenewal: Schema.optionalKey(Schema.Boolean),
+  /** A pairing code can be bound to the requesting session's DPoP key (`bindToSessionKey`). */
   sessionKeyPairing: Schema.optionalKey(Schema.Boolean),
   /** Older hosts decode the approval setting as false, so clients show approval only when this is set. */
   connectDeviceApproval: Schema.optionalKey(Schema.Boolean),
@@ -190,6 +193,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   serverUpdateThreadContinuation: Schema.optionalKey(Schema.Boolean),
   /** Only explicit false skips Live Activity seeding; older servers may still publish. */
   agentActivityPublishing: Schema.optionalKey(Schema.Boolean),
+  /** Honors `holdPhoneAlertsAtComputer`; older servers drop it, so hide its switch where absent. */
+  phoneAlertHold: Schema.optionalKey(Schema.Boolean),
   projectCloneTracking: Schema.optionalKey(Schema.Boolean),
   /** Server keeps `pinned` and `archived` from project.update. Older servers drop them. */
   projectOrganization: Schema.optionalKey(Schema.Boolean),
@@ -238,9 +243,17 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** The same route also mints a pairing code for a link from another environment. */
   linkPairingForLink: Schema.optionalKey(Schema.Boolean),
   runScopedThreadWait: Schema.optionalKey(Schema.Boolean),
+  /** Accepts `cocode_thread_delegation_claims`, which releases threads a linked environment never
+      delegated, and `CoCode-Keep-Link-Expiry`, so that call does not renew the link. */
+  delegationClaims: Schema.optionalKey(Schema.Boolean),
+  /** Accepts `cocode_thread_captain_claim`: a captain in a linked environment can take over threads
+      here, and this one's captains can take over threads there. */
+  captainClaims: Schema.optionalKey(Schema.Boolean),
   /** Accepts `cocode_thread_import`, for threads handed off here from a linked environment. */
   threadImport: Schema.optionalKey(Schema.Boolean),
   threadHandoffDismiss: Schema.optionalKey(Schema.Boolean),
+  /** Accepts a gzip-compressed tar for a No project thread move. */
+  scratchHandoffGzip: Schema.optionalKey(Schema.Boolean),
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */
   mcpApprovalCodes: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */
@@ -276,8 +289,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   linkedThreadRefreshes: Schema.optionalKey(Schema.Boolean),
   /** Answers `issues.linkedThreads`, the threads an issue is linked to. */
   issueLinkedThreads: Schema.optionalKey(Schema.Boolean),
+  /** Answers `guestShare.list`, the threads shared through a guest link. */
+  guestShareList: Schema.optionalKey(Schema.Boolean),
   /** `review.getDiffPreview` answers a group of `files`; older servers ignore the list. */
   reviewFileGroups: Schema.optionalKey(Schema.Boolean),
+  /** Reads linked GitHub issues through `issues.summaries`. */
+  gitHubIssueSummaries: Schema.optionalKey(Schema.Boolean),
   /** Reads linked GitLab issues through `issues.summaries`. */
   gitLabIssueSummaries: Schema.optionalKey(Schema.Boolean),
   /** Keeps more than one account per standalone issue tracker; older servers keep one. */
@@ -330,7 +347,9 @@ export const RepositoryIdentity = Schema.Struct({
 });
 export type RepositoryIdentity = typeof RepositoryIdentity.Type;
 
-export function repositoryGroupingKeyOf(identity: RepositoryIdentity): string {
+export function repositoryGroupingKeyOf(
+  identity: Pick<RepositoryIdentity, "canonicalKey" | "origin">,
+): string {
   return identity.origin?.canonicalKey ?? identity.canonicalKey;
 }
 

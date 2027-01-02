@@ -1,16 +1,8 @@
 # Updating CoCode
 
-CoCode clients and servers can run on different machines and must share a compatible orchestration protocol. When a server or provider is behind, the sidebar update button and **Settings → Environments** handle updates.
+On web or desktop hover over **Update** in the sidebar to preview affected apps, servers, and providers. Check active threads before confirming. Choose **Later** to postpone desktop restart.
 
-## Update everything at once
-
-On a machine that is always on (up about 22 hours a day for two of the last three days), the desktop app and the CoCode background service download updates in advance. On other machines, such as laptops and new installs, updates download when you choose to update. Preparing an update leaves the app and server running. Choose when to install it, since restarting can interrupt work.
-
-Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step.
-
-- Hover to preview what will update; click while running to view per-machine progress or retry failures.
-- Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
-- Choose **Later** on the desktop restart countdown to restart when ready.
+Use **Settings → Environments** for a single server or **Settings → Providers → Update** for one agent. Running chats keep their CLI until the session ends. On mobile, use **Update all** in either section, and update the iOS app through TestFlight (background over-the-air updates apply on the next app switch and preserve drafts and queued messages).
 
 ## Continue threads after restarts
 
@@ -18,7 +10,6 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 
 - Threads waiting for your approval/answer/secret—or archived, snoozed, or settled—are not auto-resumed.
 - After 3 consecutive crash recoveries of an unfinished turn, the thread waits for your next message.
-- Updating from V1? Read [Threads from older CoCode versions](./thread-migration.md).
 
 ## Update a connected server manually
 
@@ -33,33 +24,54 @@ The first run of a new npm version signs you in and downloads that release (run 
 
 Each server checks npm/Homebrew/pnpm using its own local registry and proxy settings.
 
-## Update providers
-
-Open **Settings → Providers** and click **Update** on a provider or **Update all** across connected environments. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (Provider update checks in **Settings → Maintenance** must be enabled to fetch model catalog updates.)
-
-Turn on **Automatically update provider CLIs** (**Automatic updates** on mobile) in **Settings → Providers → Advanced** to install compatible updates per environment when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires provider update checks).
-
-## Mobile updates
-
-- Update connected environments and providers from **Settings → Environments** on mobile.
-- Update the iOS app through TestFlight (background over-the-air updates apply on next app switch and preserve drafts/queued messages).
-
 ## Troubleshooting
 
-- **Version mismatch**: Update whichever side (app or server) the connection notice names.
-- **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the CoCode home directory.
-- **Desktop won't start**: Use the recovery window's **Update** button, install the linked last-working version, or **Copy details** for a bug report.
+For a version mismatch, update the side named in the notice. Reload the web app. Check that only one server owns the CoCode home. If desktop reports incompatible migrations, use the last build that wrote the database or a compatible update.
 
-### Update refused (old service launcher)
+### Update refused: old service launcher
 
-An old or unidentified launcher can make a database rollback unsafe. CoCode blocks the remote update and leaves the current server running.
+If the error gives a `cocode service restart` command, run it on the host including any `--base-dir`, wait for reconnect, and retry the app update. Otherwise, for an unverified launcher or database timeout directing you to update manually, follow these steps.
 
-If the error includes a `cocode service restart` command, run it on the server with any `--base-dir` shown. Wait for the server to reconnect, then retry the update in the app. The service already points to a newer launcher.
+**Manual updates make no automatic database backup.** Work from a terminal outside CoCode. Stopping the service closes integrated terminals.
 
-If the error asks for a manual update, use a terminal outside CoCode. **The manual update makes no automatic backup.** Allow time for the database upgrade while the server is offline.
+1. Identify the home with `cocode service status`. Check `COCODE_HOME` in the systemd unit or macOS LaunchAgent (`~/Library/LaunchAgents/uk.co.comonad.cocode.service.plist`). Substitute that path throughout.
+2. Disconnect all desktop SSH environments for this home until recovery finishes. Stop the service without uninstalling it, and wait for both launcher and server to exit:
+   - If you ran `__service-launcher` in the foreground, press `Ctrl-C` in its terminal.
+   - Linux: `systemctl --user stop cocode.service`, then check `systemctl --user status cocode.service` for inactive.
+   - macOS: `launchctl bootout gui/$(id -u)/uk.co.comonad.cocode.service`, then wait until `launchctl print gui/$(id -u)/uk.co.comonad.cocode.service` reports no service.
+3. Copy the database and any `-wal` and `-shm` files to a **new directory**. Verify all copies before proceeding. Before 0.1.0 use `state.sqlite`. For the default home:
 
-1. Find the service's CoCode home with `cocode service status`. Use that home in place of `~/.cocode` below. Disconnect its SSH environments on all desktops to prevent another server starting during the upgrade.
-2. Stop the service and wait for both the launcher and server to exit. On Linux run `systemctl --user stop cocode.service`. On macOS run `launchctl bootout gui/$(id -u)/uk.co.comonad.cocode.service`. On Windows disable the CoCode task in Task Scheduler, then end it. Keep the service definition.
-3. Copy `userdata/statev2.sqlite` and any adjacent `-wal` and `-shm` files to a new private backup directory. Use the database named in the error if it differs. Verify the copies before continuing.
-4. Run the update command from the message, or `cocode update --yes --base-dir ~/.cocode` for the current stable version. Use the same CoCode home for all commands.
-5. Run `cocode service status --base-dir ~/.cocode`. If the service is stopped, disabled or missing, run `cocode service install --base-dir ~/.cocode`. Reconnect your SSH environments once the service is running.
+   ```sh
+   mkdir -m 700 ~/cocode-backup && cp ~/.cocode/userdata/statev2.sqlite* ~/cocode-backup/
+   ```
+
+4. Run the host's update command, typically `cocode update --yes --base-dir ~/.cocode`. Keep the correct home. Follow database progress in `userdata/logs/boot-service.log`.
+5. Check `cocode service status --base-dir <home>`. If stopped, disabled, or missing, run `cocode service install --base-dir <home>` with the updated CLI. Reconnect SSH once running.
+
+## Recover V1 threads
+
+First launch copies `state.sqlite` to `statev2.sqlite`. Later changes don't sync. Messages carry over; live sessions and checkpoints don't. Repeat key constraints on the next turn.
+
+CoCode does not have a whole-thread export command. Before a major server update, stop the server and back up your `userdata` directory (`~/.cocode/userdata` by default, or `<base-dir>/userdata`).
+
+If a migrated transcript is missing, inspect your backup read-only without pointing a server at it:
+
+```sh
+sqlite3 -readonly /path/to/recovery-copy/state.sqlite
+```
+
+```sql
+-- List legacy threads
+.headers on
+.mode tabs
+SELECT thread_id, title, updated_at
+FROM projection_threads
+ORDER BY updated_at DESC;
+
+-- Print one transcript
+SELECT role, text, created_at
+FROM projection_thread_messages
+WHERE thread_id = '<thread-id>'
+  AND role IN ('user', 'assistant')
+ORDER BY created_at, message_id;
+```

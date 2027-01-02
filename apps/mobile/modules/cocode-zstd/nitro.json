@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["t3zstd"],
+  "ios": {
+    "iosModuleName": "CoCodeZstdNative"
+  },
+  "android": {
+    "androidNamespace": ["t3zstd"],
+    "androidCxxLibName": "t3zstd"
+  },
+  "autolinking": {
+    "CoCodeZstdDecoder": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridCoCodeZstdDecoder"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules", "Vendor"]
+}

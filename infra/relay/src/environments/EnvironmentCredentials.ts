@@ -14,6 +14,7 @@ import { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import { AccountId } from "@cocode/contracts/sharedContext";
 
 import * as RelayDb from "../db.ts";
+import { PLAN_SEPARATELY } from "../persistence/planSeparately.ts";
 import { relayEnvironmentCredentials, relayEnvironmentLinks } from "../persistence/schema.ts";
 
 export class EnvironmentCredentialCreatePersistenceError extends Schema.TaggedError<EnvironmentCredentialCreatePersistenceError>()(
@@ -280,7 +281,8 @@ const make = Effect.gen(function* () {
                     ),
                     isNull(relayEnvironmentLinks.revokedAt),
                   ),
-                ),
+                )
+                .offset(PLAN_SEPARATELY),
             ),
           ),
         )

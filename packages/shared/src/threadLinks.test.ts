@@ -3,6 +3,7 @@ import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
 
 import {
+  bareThreadLinkHref,
   formatThreadLink,
   guessThreadLinkRef,
   hostedThreadLink,
@@ -98,6 +99,72 @@ describe("thread links", () => {
         () => "[Project] Set up API key",
       ),
     ).toBe(String.raw`See [\[Project\] Set up API key](cocode-thread://v2/local/t1)`);
+  });
+
+  it("recognizes bare thread URIs in prose without linking code or parts of other URLs", () => {
+    const thread = ref("env-1", "thread:mcp:ns:review(1):0");
+    expect(threadLinkRefs(bareThreadLinkHref(thread), local)).toEqual([thread]);
+    expect(threadLinkRefs(`cocode-thread://v2/env-1/${thread.threadId}`, local)).toEqual([]);
+
+    const emphasized = ref("env-1", "thread:mcp:ns:_review_:0");
+    expect(threadLinkRefs(`See ${bareThreadLinkHref(emphasized)} for details.`, local)).toEqual([
+      emphasized,
+    ]);
+
+    const uri = "cocode-thread://v2/env-1/thread:a/b.2";
+    expect(threadLinkRefs(`_${uri}_ and ${uri}_`, local)).toEqual([
+      ref("env-1", "thread:a/b.2"),
+      ref("env-1", "thread:a/b.2_"),
+    ]);
+    expect(threadLinkRefs(`See (${uri}), then cocode-thread://v1/task:1.`, local)).toEqual([
+      ref("env-1", "thread:a/b.2"),
+      ref("local", "task:1"),
+    ]);
+    expect(replaceThreadLinks(`See(${uri})`, () => "linked")).toBe("See(linked)");
+    expect(replaceThreadLinks(String.raw`See cocode-thread://v1/t1\!`, () => "linked")).toBe(
+      String.raw`See linked\!`,
+    );
+    const examples = [
+      "`" + uri + "`",
+      `[${uri}](https://example.org)`,
+      `[docs](https://example.org "${uri}")`,
+      `[example](${uri} "a title")`,
+      `\\[example](${uri}) and \\<${uri}>`,
+      `<a href="https://example.org">${uri}</a>`,
+      `<!-- ${uri} -->`,
+      `https://example.org/?next=${uri}`,
+      `https://example.org/?next=(${uri})`,
+      `https://example.org/redirect(${uri})`,
+      `${uri}?next=other`,
+      String.raw`${uri}\?next=other`,
+      String.raw`https://example.org/?next=${uri}\!`,
+      "cocode-thread://v2/missing",
+      "cocode-thread://v2//invalid",
+      "other-cocode-thread://v2/env/id",
+      "```",
+      uri,
+      "```",
+    ].join("\n");
+    expect(threadLinkRefs(examples, local)).toEqual([]);
+    const reference = `[reference ${uri}][site]`;
+    expect(threadLinkRefs(reference, local)).toEqual([ref("env-1", "thread:a/b.2")]);
+    expect(
+      threadLinkRefs(
+        `${examples}\n${reference}\n\n[site]: https://example.org\n[unused]: ${uri}`,
+        local,
+      ),
+    ).toEqual([]);
+  });
+
+  it("rewrites only the parser's link ranges and passes the authored label to the caller", () => {
+    const label = "Release [draft] `a](b)`";
+    const source = `\uFEFF> **[\u2605 ${label}]( <cocode-thread://v2/env/task(a)> )**\r\n> (cocode-thread://v1/a_b).\r\n`;
+    expect(replaceThreadLinks(source, (link, text) => `{${text ?? link.threadId}}`)).toBe(
+      `\uFEFF> **{\u2605 ${label}}**\r\n> ({a_b}).\r\n`,
+    );
+    expect(threadLinkRefs(String.raw`[a](cocode-thread://v1/foo\(a\)&amp;b)`, local)).toEqual([
+      ref("local", "foo(a)&amp;b"),
+    ]);
   });
 
   it("turns a v2 link it cannot resolve into plain text, never the raw link", () => {
@@ -293,6 +360,7 @@ describe("hosted thread links", () => {
       relabelThreadLinks(
         [
           "See https://code.comonad.co.uk/threads/there/t1.",
+          String.raw`See https://code.comonad.co.uk/threads/there/t1\.`,
           "See https://code.comonad.co.uk/threads/local/task.foo.",
           "Did you check https://code.comonad.co.uk/threads/there/t1?",
           "(https://code.comonad.co.uk/threads/there/t1?)",
@@ -310,6 +378,7 @@ describe("hosted thread links", () => {
     ).toBe(
       [
         "See [There](cocode-thread://v2/there/t1).",
+        String.raw`See [There](cocode-thread://v2/there/t1)\.`,
         "See [Dotted](cocode-thread://v2/local/task.foo).",
         "Did you check [There](cocode-thread://v2/there/t1)?",
         "([There](cocode-thread://v2/there/t1)?)",
@@ -351,7 +420,7 @@ describe("hosted thread links", () => {
       [`[[[ [old](${hosted})`, `[[[ ${relabeled}`],
       [`\\\\[old](${hosted})`, `\\\\${relabeled}`],
       [`\\\\\\\\[old](${hosted})`, `\\\\\\\\${relabeled}`],
-      [`\\[old](${hosted})`, `\\[old](${relabeled})`],
+      [`\\[old](${hosted})`],
       [`\\[ ${hosted} ](https://example.com)`, `\\[ ${relabeled} ](https://example.com)`],
       ["\\[old](cocode-thread://v2/there/t1) \\<cocode-thread://v2/there/t1>"],
     ] as const) {
@@ -425,21 +494,29 @@ describe("hosted thread links", () => {
   });
   it("[control:sync-fix-53431] reads either thread route on an app origin, and nothing else there", () => {
     const origins = ["https://cocode.example.com:8443"];
-    const thread = { environmentId: "env-1", threadId: "thread-1", hosted: true };
-    for (const path of ["/threads/env-1/thread-1", "/env-1/thread-1"]) {
-      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`, origins)).toEqual(
-        thread,
-      );
+    const uuid = "0b9f6c1e-3d52-4c7a-9e18-5f2a7d40c6b3";
+    for (const [path, environmentId] of [
+      ["/threads/env-1/thread-1", "env-1"],
+      [`/${uuid}/thread-1`, uuid],
+    ]) {
+      expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`, origins)).toEqual({
+        environmentId,
+        threadId: "thread-1",
+        hosted: true,
+      });
       expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`)).toBeNull();
       expect(parseThreadLinkHref(`https://cocode.example.com:9443${path}`, origins)).toBeNull();
       expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}?x=1`, origins)).toBeNull();
     }
-    const exact = parseThreadLinkHref("https://cocode.example.com:8443/e/a%253A1", origins);
-    expect(exact && threadLinkCandidates(exact, local)).toEqual([ref("e", "a%3A1")]);
+    const exact = parseThreadLinkHref(`https://cocode.example.com:8443/${uuid}/a%253A1`, origins);
+    expect(exact && threadLinkCandidates(exact, local)).toEqual([ref(uuid, "a%3A1")]);
     for (const path of [
       "/api/environment",
       "/settings/about",
       "/draft/draft-1",
+      "/build-shelf/Reader-a1b2.apk",
+      "/build-shelf/manual",
+      `/${uuid}/b/c`,
       "/a/b/c",
       "/projects/demo",
       "/attachments/image",
@@ -447,6 +524,49 @@ describe("hosted thread links", () => {
       "/threads/only-env",
     ]) {
       expect(parseThreadLinkHref(`https://cocode.example.com:8443${path}`, origins)).toBeNull();
+    }
+  });
+
+  it("resolves thread links after script punctuation that ends another URL", () => {
+    const title = titlesIn({ e1: { t1: "One", t2: "Two", "thread:_review_:0": "Review" } });
+    const relabel = (markdown: string) => relabelThreadLinks(markdown, local, title);
+    const one = "https://code.comonad.co.uk/threads/e1/t1";
+    const two = "https://code.comonad.co.uk/threads/e1/t2";
+    for (const [source, expected] of [
+      [
+        `请看${one}、${two}。`,
+        "请看[One](cocode-thread://v2/e1/t1)、[Two](cocode-thread://v2/e1/t2)。",
+      ],
+      [
+        `见www.example.com/a.b（${two}）`,
+        "见www.example.com/a.b（[Two](cocode-thread://v2/e1/t2)）",
+      ],
+      [
+        `انظر https://example.com،${two}؟`,
+        "انظر https://example.com،[Two](cocode-thread://v2/e1/t2)؟",
+      ],
+      [
+        `**https://example.com**、${two}`,
+        "**https://example.com**、[Two](cocode-thread://v2/e1/t2)",
+      ],
+      [
+        "https://example.com、cocode-thread://v2/e1/thread:_review_:0。",
+        "https://example.com、[Review](cocode-thread://v2/e1/thread:_review_:0)。",
+      ],
+      // A definition switches to the full document grammar.
+      [
+        `> https://example.com、${two}\n\n[ref]: https://example.org`,
+        "> https://example.com、[Two](cocode-thread://v2/e1/t2)\n\n[ref]: https://example.org",
+      ],
+    ] as const) {
+      expect(relabel(source)).toBe(expected);
+    }
+    // Code stays as written. Renderers keep a non-ASCII URL whole, so a link inside it stays too.
+    for (const source of [
+      `https://example.com、\`${two}\``,
+      `https://example.com/中文、${two}。`,
+    ]) {
+      expect(relabel(source)).toBe(source);
     }
   });
 });

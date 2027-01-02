@@ -32,6 +32,7 @@ import {
   liveWorkEntryLabel,
   resolveWorkGroupScrollIndex,
   shouldFollowWorkGroupAppend,
+  timelineRowSpanIndices,
   workEntryIsVisibleInGroup,
   type MessagesTimelineRow,
 } from "./MessagesTimeline.logic";
@@ -42,6 +43,7 @@ import { cn } from "~/lib/utils";
 import { textDirection, type TextDirection } from "~/textDirection";
 import { type TimestampFormat } from "@cocode/contracts/settings";
 import {
+  SelectedTimelineRowIdsCtx,
   TimelineRowCtx,
   TimelineRowActivityCtx,
   WorkGroupViewCtx,
@@ -231,6 +233,12 @@ function ExpandedWorkGroupEntries({
       ? { index: jumpIndex, viewPosition: 0.5 }
       : resolveWorkGroupScrollIndex(entries, viewState.scrollPositions.get(anchorKey)),
   );
+  const alwaysRenderIndices = [
+    // Measure the restored row even when an intra-row offset puts its
+    // estimated bounds outside the list's small bootstrap render window.
+    ...(!loaded && initialScrollIndex ? [initialScrollIndex.index] : []),
+    ...timelineRowSpanIndices(entries, use(SelectedTimelineRowIdsCtx)),
+  ];
   const listRef = useRef<LegendListRef>(null);
   const [expandedContentHeight, setExpandedContentHeight] = useState(0);
   const [fades, setFades] = useState({ top: false, bottom: false, viewportHeight: 0 });
@@ -368,10 +376,8 @@ function ExpandedWorkGroupEntries({
             appendState.follow ? { animated: false, on: { dataChange: true } } : false
           }
           maintainScrollAtEndThreshold={1 / Math.max(1, fades.viewportHeight)}
-          // Measure the restored row even when an intra-row offset puts its
-          // estimated bounds outside the list's small bootstrap render window.
-          {...(!loaded && initialScrollIndex
-            ? { alwaysRender: { indices: [initialScrollIndex.index] } }
+          {...(alwaysRenderIndices.length > 0
+            ? { alwaysRender: { indices: alwaysRenderIndices } }
             : {})}
           maintainVisibleContentPosition
           onLoad={handleLoad}
@@ -381,6 +387,7 @@ function ExpandedWorkGroupEntries({
           tabIndex={0}
           role="region"
           aria-label={gt`Tool calls`}
+          aria-keyshortcuts="Space Shift+Space"
           data-tool-group-scroll
           style={{
             maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px + var(${workGroupOverflowAllowanceVar}, 0px))`,
@@ -513,6 +520,7 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="end" width="lg" padding="compact">
         <WorktreeSetupCard
+          environmentId={ctx.activeThreadEnvironmentId}
           snapshot={snapshot}
           embedded
           onCancel={null}

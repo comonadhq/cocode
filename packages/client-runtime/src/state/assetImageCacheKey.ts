@@ -26,7 +26,7 @@ export function assetImageCacheKey(
             fileRevision,
           ])}`;
     case SOURCE_CONTROL_MEDIA_ASSET: {
-      const media = sourceControlClients.mediaUrl(resource.url);
+      const media = sourceControlClients.mediaUrl(resource.url, resource.host);
       return media?.immutable
         ? `cocode-media:${JSON.stringify([environmentId, media.fetchUrl])}`
         : undefined;

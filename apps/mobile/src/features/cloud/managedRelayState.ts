@@ -35,7 +35,7 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
     scheduler: managedRelayMutationScheduler,
     concurrency: {
       mode: "serial",
-      key: (input: { readonly accountId: string; readonly environmentId: EnvironmentId }) =>
+      key: (input: Parameters<typeof managedRelayQueryManager.deregisterEnvironment>[1]) =>
         input.accountId,
     },
     execute: (input, registry) => managedRelayQueryManager.deregisterEnvironment(registry, input),

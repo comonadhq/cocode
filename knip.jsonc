@@ -127,10 +127,13 @@
       "ignoreDependencies": ["geist"],
     },
     "apps/mobile": {
+      // Read the resolver and transformer without bundling WebViews or generating licenses.
+      "metro": { "config": ["metro.base.js", "package.json"] },
       // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView; vite.config.ts aliases the native modules by string.
       "entry": [
         "index.ts!",
         "fingerprint.config.js",
+        "metro.config.js!",
         "plugins/*.cjs",
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
@@ -146,6 +149,10 @@
       ],
     },
     "apps/mobile/modules/cocode-highlights": {
+      // Nitrogen discovers HybridObject specifications by filename.
+      "entry": ["src/*.nitro.ts!"],
+    },
+    "apps/mobile/modules/cocode-zstd": {
       // Nitrogen discovers HybridObject specifications by filename.
       "entry": ["src/*.nitro.ts!"],
     },

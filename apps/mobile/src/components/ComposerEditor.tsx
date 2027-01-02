@@ -6,6 +6,7 @@ import {
 } from "@cocode/client-runtime/secret-request";
 import * as Dialog from "./ui/Dialog";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@cocode/contracts/environment";
 import { ComposerContextId } from "@cocode/contracts/composerContext";
 import { useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -62,6 +63,8 @@ export type ComposerEditorProps = NativeComposerEditorProps & {
   readonly draftKey?: string | null;
   readonly hidden?: boolean;
   readonly environmentId?: EnvironmentId;
+  /** The thread the draft is for; unset for a new one. */
+  readonly threadRef?: ScopedThreadRef | null;
   readonly onOpenMention?: (path: string) => void;
   readonly onOpenAttachment?: (attachment: ComposerDocumentAttachment) => void;
   readonly chipsInert?: boolean;
@@ -74,6 +77,7 @@ export function ComposerEditor({
   draftKey,
   hidden,
   environmentId,
+  threadRef = null,
   onOpenMention,
   onOpenAttachment,
   chipsInert,
@@ -341,6 +345,7 @@ export function ComposerEditor({
       {selectedCitation ? (
         <AssistantCitationSheet
           citation={selectedCitation}
+          threadRef={threadRef}
           onClose={() => setOpened(null)}
           onRemove={removeSelected}
           onCommentChange={commentSelectedCitation}

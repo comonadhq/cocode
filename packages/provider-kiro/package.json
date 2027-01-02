@@ -21,7 +21,6 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
-    "effect-acp": "workspace:*",
-    "vite-plus": "catalog:"
+    "effect-acp": "workspace:*"
   }
 }

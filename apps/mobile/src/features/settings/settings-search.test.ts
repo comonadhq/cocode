@@ -22,7 +22,14 @@ const SECTIONS = [
       { id: "SettingsVoice", label: "Voice" },
     ],
   },
-  { title: "Code", rows: [{ id: "SettingsProjectOverview", label: "Projects" }] },
+  { title: "Preferences", rows: [{ id: "SettingsOrganization", label: "General" }] },
+  {
+    title: "Code",
+    rows: [
+      { id: "SettingsProjectOverview", label: "Projects" },
+      { id: "SettingsWorktrees", label: "Worktrees" },
+    ],
+  },
   {
     title: "Server settings",
     rows: [
@@ -58,13 +65,17 @@ describe("filterSettingsSections", () => {
     { query: "read aloud", expected: [["Interface", ["Voice"]]] },
     { query: "microphone", expected: [["Interface", ["Voice"]]] },
     { query: "agent credits", expected: [["Server settings", ["Source control & issues"]]] },
+    { query: "unarchive project", expected: [["Code", ["Projects"]]] },
+    { query: "automatic updates", expected: [["Server settings", ["Provider accounts"]]] },
+    { query: "status checks", expected: [["Server settings", ["Provider accounts"]]] },
+    { query: "compact idle threads", expected: [["Server settings", ["Provider accounts"]]] },
     {
       query: "server settings",
       expected: [["Server settings", ["Provider accounts", "Source control & issues"]]],
     },
     {
       query: "accounts",
-      expected: [["Server settings", ["Provider accounts"]]],
+      expected: [["Server settings", ["Provider accounts", "Source control & issues"]]],
     },
     {
       query: "usage",
@@ -84,7 +95,7 @@ describe("filterSettingsSections", () => {
       query: "account",
       expected: [
         ["Connections", ["Profile"]],
-        ["Server settings", ["Provider accounts"]],
+        ["Server settings", ["Provider accounts", "Source control & issues"]],
       ],
     },
     { query: "topic", expected: [["Connections", ["Shared context"]]] },
@@ -92,7 +103,15 @@ describe("filterSettingsSections", () => {
     { query: "brief delivery", expected: [["Connections", ["Shared context"]]] },
     { query: "your memory", expected: [["Connections", ["Shared context"]]] },
     { query: "suggestion", expected: [["Connections", ["Shared context"]]] },
-    { query: "delete archive", expected: [["Connections", ["Shared context"]]] },
+    {
+      query: "delete archive",
+      expected: [
+        ["Connections", ["Shared context"]],
+        ["Code", ["Projects"]],
+      ],
+    },
+    { query: "boring sidebar", expected: [["Preferences", ["General"]]] },
+    { query: "fast worktree checkout", expected: [["Code", ["Worktrees"]]] },
     { query: "zzzz", expected: [] },
   ])("$query", ({ query, expected }) => {
     expect(visible(query)).toEqual(expected);

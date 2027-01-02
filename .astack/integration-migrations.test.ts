@@ -377,11 +377,38 @@ describe("installed migration identities", () => {
     expect(digest.digest("hex")).toBe(
       "500fb872165416519b8d89a2442c2abbed2014a61e6eba05d52cd23816950c27",
     );
-    expect(entries.filter(({ id }) => id > 187)).toEqual([
+    expect(entries.filter(({ id }) => id > 187 && id <= 191)).toEqual([
       { id: 188, name: "WorkflowStepMessage" },
       { id: 189, name: "DeletedThreadCleanupClaims" },
       { id: 190, name: "LatestAuthoredMessageIndex" },
       { id: 191, name: "FewerEventIndexWrites" },
+    ]);
+  });
+
+  it("[control:sync-post-018-migrations] keeps the bodies of ids 1 to 192 and appends post-0.1.18 operations at 193 to 201", () => {
+    const entries = readRegistry(registrySource);
+    const digest = NodeCrypto.createHash("sha256");
+    for (const { id, name } of entries.filter((entry) => entry.id <= 192)) {
+      const file = NodePath.join(
+        persistence,
+        "Migrations",
+        `${String(id).padStart(3, "0")}_${name}.ts`,
+      );
+      digest.update(`${id}:${name}:${migrationBodySha256(file)}\n`);
+    }
+    expect(digest.digest("hex")).toBe(
+      "cb07bd796a7e70071426413f7c201296d2adc2ffe86c249cfe72b2ce1035b16f",
+    );
+    expect(entries.filter(({ id }) => id > 192)).toEqual([
+      { id: 193, name: "ResumingMessageIndex" },
+      { id: 194, name: "RunningNativeSubagentIndex" },
+      { id: 195, name: "RefreshMultilineInlineCodeSearchText" },
+      { id: 196, name: "SharedSessionSubagentIndexes" },
+      { id: 197, name: "LaunchNotices" },
+      { id: 198, name: "SubagentThreadIndex" },
+      { id: 199, name: "RunInstanceExecutionOrder" },
+      { id: 200, name: "FewerTurnItemIndexes" },
+      { id: 201, name: "ProgressWrites" },
     ]);
   });
 });

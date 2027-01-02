@@ -157,21 +157,25 @@ function harness() {
         ),
     }),
     Layer.succeed(EnvironmentLinks.EnvironmentLinks, {
-      upsert: () => Effect.void,
-      listDeliveryUsersForEnvironment: (input) =>
-        Effect.sync(() =>
-          current.linked && !current.revokedEnvironments.includes(input.environmentId)
-            ? [
-                {
-                  userId: "user",
-                  notificationsEnabled: !current.mutedEnvironments.includes(input.environmentId),
-                  liveActivitiesEnabled: !current.notificationOnlyEnvironments.includes(
-                    input.environmentId,
-                  ),
-                },
-              ]
-            : [],
-        ),
+      upsert: () => Effect.succeed(true),
+      listDeliveryPreferences: (input) =>
+        Effect.sync(() => {
+          const map = new Map<
+            string,
+            { readonly notificationsEnabled: boolean; readonly liveActivitiesEnabled: boolean }
+          >();
+          if (!current.linked) return map;
+          for (const environmentId of input.environmentIds) {
+            if (!current.revokedEnvironments.includes(environmentId)) {
+              map.set(environmentId, {
+                notificationsEnabled: !current.mutedEnvironments.includes(environmentId),
+                liveActivitiesEnabled:
+                  !current.notificationOnlyEnvironments.includes(environmentId),
+              });
+            }
+          }
+          return map;
+        }),
       listForUser: () => Effect.succeed({ environments: [], maxTunnels: 3 }),
       findActiveManagedForEnvironment: () => Effect.succeed([]),
       updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),

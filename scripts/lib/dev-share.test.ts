@@ -165,10 +165,10 @@ describe("shareDevServer", () => {
   it.effect("leaves live mappings and a live listener on a reused target alone", () =>
     Effect.gen(function* () {
       for (const target of [
-        { proxy: "http://127.0.0.1:9555", listener: 9555 },
-        { proxy: "http://127.0.0.1:5788", listener: 5788 },
-        { proxy: "http://localhost:5788", listener: 5788 },
-        { proxy: "http://other.example:5788", listener: undefined },
+        { proxy: "http://127.0.0.1:9555", listener: 9555, checksCurrentName: false },
+        { proxy: "http://127.0.0.1:5788", listener: 5788, checksCurrentName: true },
+        { proxy: "http://localhost:5788", listener: 5788, checksCurrentName: false },
+        { proxy: "http://other.example:5788", listener: undefined, checksCurrentName: false },
       ]) {
         const calls: Array<ReadonlyArray<string>> = [];
         const error = yield* shareDevServer({ webPort: 5788 }).pipe(
@@ -182,10 +182,19 @@ describe("shareDevServer", () => {
           Effect.flip,
         );
         assert.equal(error._tag, "DevServePortTakenError");
-        assert.deepEqual(calls, [
-          ["status", "--json"],
-          ["serve", "status", "--json"],
-        ]);
+        assert.deepEqual(
+          calls,
+          target.checksCurrentName
+            ? [
+                ["status", "--json"],
+                ["serve", "status", "--json"],
+                ["status", "--json", "--peers=false"],
+              ]
+            : [
+                ["status", "--json"],
+                ["serve", "status", "--json"],
+              ],
+        );
       }
     }),
   );

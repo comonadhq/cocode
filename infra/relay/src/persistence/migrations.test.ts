@@ -235,6 +235,11 @@ describe("relay migrations", () => {
                 "CREATE INDEX idx_relay_host_requests_address ON public.relay_host_requests USING btree (address_digest, created_at)",
             },
             {
+              name: "idx_relay_host_requests_approver",
+              definition:
+                "CREATE INDEX idx_relay_host_requests_approver ON public.relay_host_requests USING btree (approver_user_id) WHERE ((status)::text = 'approved'::text)",
+            },
+            {
               name: "idx_relay_host_requests_expires",
               definition:
                 "CREATE INDEX idx_relay_host_requests_expires ON public.relay_host_requests USING btree (expires_at)",
@@ -520,7 +525,7 @@ describe("relay migrations", () => {
                 "CREATE UNIQUE INDEX relay_sc_thread_capture_policies_pkey ON public.relay_sc_thread_capture_policies USING btree (account_id, environment_id, thread_key)",
             },
           ],
-          rewritten: [],
+          rewritten: [{ relname: "relay_delivery_attempts_pkey" }],
           publishedTimes: [
             {
               accountId: "account-a",
@@ -1332,5 +1337,32 @@ describe("relay migrations", () => {
           expect(outcome._tag).toBe("Failure");
         }
       }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
+  );
+
+  it.effect(
+    "promotes relay_delivery_attempts.source_job_id to primary key even when legacy rows have null source_job_id",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const rows = yield* db.$client
+          .unsafe(
+            `SELECT id, source_job_id AS "sourceJobId"
+             FROM relay_delivery_attempts
+             ORDER BY source_job_id`,
+          )
+          .pipe(Effect.flatMap(decodeRows));
+        expect(rows).toEqual([{ id: "attempt-current", sourceJobId: "job-current" }]);
+      }).pipe(
+        Effect.provide(
+          PgliteRelayDb.layerMigratedWith({
+            migration: "20261228001646_host_request_approver",
+            statements: [
+              `INSERT INTO relay_delivery_attempts (id, created_at, kind, source_job_id) VALUES
+                ('attempt-legacy', '2026-10-01T00:00:00.000Z', 'apns', NULL),
+                ('attempt-current', '2026-12-28T00:00:00.000Z', 'apns', 'job-current')`,
+            ],
+          }),
+        ),
+      ),
   );
 });

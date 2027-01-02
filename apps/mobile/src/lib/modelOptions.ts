@@ -1,8 +1,7 @@
 import {
-  normalizeProviderAccentColor,
+  createProviderInstanceBadgeResolver,
+  type ProviderInstanceBadge,
   resolveProviderInstanceDisplayName,
-  resolveProviderInstanceInitials,
-  shouldShowInstanceBadge,
 } from "@cocode/client-runtime/state/provider-instance-display";
 import { describeUnavailableProvider } from "@cocode/client-runtime/provider-status";
 import { msg, type M, mSource } from "gt-react-native";
@@ -21,7 +20,6 @@ import {
 } from "@cocode/contracts/settings";
 import { normalizeSelectionOptions } from "@cocode/shared/model";
 import { foldSearchText } from "@cocode/shared/path";
-import { withStoredModelOptions } from "@cocode/client-runtime/model-option-memory";
 import { resolveModelShortName } from "@cocode/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@cocode/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@cocode/client-runtime/state/unstarted-thread-model";
@@ -45,12 +43,7 @@ export type ModelOption = {
   readonly supportsAudioInput?: boolean;
   readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly providerIconUrl?: string | undefined;
-  readonly providerBadge?: {
-    readonly displayName: string;
-    readonly accentColor?: string;
-    readonly showBadge: boolean;
-    readonly initials: string;
-  };
+  readonly providerBadge?: ProviderInstanceBadge;
   readonly isDefault: boolean;
   readonly isLegacy: boolean;
   readonly notice?: string;
@@ -390,18 +383,6 @@ export function resolveThreadModelSelection(
   );
 }
 
-// Rows built after a pick on another instance carry no options for the thread's own model.
-export function withStoredThreadModelOptions(
-  option: ModelOption,
-  stored: ModelSelection,
-): ModelSelection {
-  return normalizeSelectionOptions(
-    withStoredModelOptions(option.selection, stored),
-    option.providerDriver,
-    option.capabilities,
-  );
-}
-
 // A config is replaced, never changed, when the server pushes one. Thread screens, drafts and
 // settings each rebuild options for every model it offers, hundreds with some providers.
 const modelOptionsCache = new WeakMap<
@@ -466,52 +447,6 @@ function lockedProviderMatcher(
   };
 }
 
-function providerBadgeResolver(config: CoCodeServerConfig | null | undefined) {
-  const registryAgentId = (instanceId: ModelSelection["instanceId"]) => {
-    const configValue = config?.settings?.providerInstances[instanceId]?.config;
-    if (configValue === null || typeof configValue !== "object") return undefined;
-    const agentId = "agentId" in configValue ? configValue.agentId : undefined;
-    return "source" in configValue && configValue.source === "local"
-      ? undefined
-      : typeof agentId === "string"
-        ? agentId.trim() || undefined
-        : undefined;
-  };
-  const badgeEntries = (config?.providers ?? []).map((provider) => ({
-    instanceId: provider.instanceId,
-    displayName: resolveProviderInstanceDisplayName(provider),
-    driverKind: provider.driver,
-    enabled: provider.enabled,
-    acpRegistryAgentId: registryAgentId(provider.instanceId),
-  }));
-  return (instanceId: ModelSelection["instanceId"]) => {
-    const snapshot = config?.providers.find((provider) => provider.instanceId === instanceId);
-    const instance = config?.settings?.providerInstances[instanceId];
-    const driver = snapshot?.driver ?? instance?.driver;
-    if (!driver) return undefined;
-    const accentColor = normalizeProviderAccentColor(
-      snapshot?.accentColor ?? instance?.accentColor,
-    );
-    const entry = {
-      instanceId,
-      displayName: resolveProviderInstanceDisplayName({
-        instanceId,
-        driver,
-        displayName: snapshot?.displayName ?? instance?.displayName,
-      }),
-      driverKind: driver,
-      acpRegistryAgentId: registryAgentId(instanceId),
-      enabled: snapshot?.enabled ?? instance?.enabled ?? false,
-    };
-    return {
-      displayName: entry.displayName,
-      ...(accentColor ? { accentColor } : {}),
-      showBadge: shouldShowInstanceBadge({ ...entry, accentColor }, badgeEntries),
-      initials: resolveProviderInstanceInitials(entry, badgeEntries),
-    };
-  };
-}
-
 export function unavailableProviders(
   config: CoCodeServerConfig | null | undefined,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
@@ -525,7 +460,7 @@ export function unavailableProviders(
     ),
   );
   const matchesLockedProvider = lockedProviderMatcher(config, providerInstanceId);
-  const providerBadgeFor = providerBadgeResolver(config);
+  const providerBadgeFor = createProviderInstanceBadgeResolver(config);
   return config.providers
     .filter(
       (provider) =>
@@ -555,7 +490,7 @@ function computeModelOptions(
 ): ReadonlyArray<ModelOption> {
   const options = new Map<string, ModelOption>();
   const matchesLockedProvider = lockedProviderMatcher(config, providerInstanceId);
-  const providerBadgeFor = providerBadgeResolver(config);
+  const providerBadgeFor = createProviderInstanceBadgeResolver(config);
 
   for (const provider of config?.providers ?? []) {
     if (

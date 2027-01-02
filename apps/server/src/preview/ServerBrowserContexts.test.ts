@@ -162,6 +162,19 @@ describe("ServerBrowserContexts", () => {
     for (const context of browser.created) expect(context.close).toHaveBeenCalled();
   });
 
+  it("adds to the features Playwright disables instead of replacing them", async () => {
+    launches.launch.mockResolvedValue(makeBrowser() as unknown as Browser);
+    const browserType = Object.assign(Object.create(chromium), { launch: launches.launch });
+    const pool = new ServerBrowserContexts({ ...options(), browserType });
+    await pool.contextFor("default", "agent");
+    const { args, ignoreDefaultArgs } = launches.launch.mock.calls[0]![0]!;
+    const isFeatures = (arg: string) => arg.startsWith("--disable-features=");
+    const replaced = (ignoreDefaultArgs as string[]).filter(isFeatures);
+    expect(replaced).toEqual([expect.stringContaining("Translate")]);
+    expect(args!.filter(isFeatures)).toEqual([`${replaced[0]},WebAssemblyTrapHandler`]);
+    await pool.close();
+  });
+
   it("keeps human profiles persistent without sharing their storage with agents", async () => {
     const human = makeContext();
     const browser = makeBrowser();

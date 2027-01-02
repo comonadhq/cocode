@@ -41,13 +41,17 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
+import { isHiddenSettingsPhrase } from "@cocode/client-runtime/hidden-settings";
 import { resolveEventKeys } from "@cocode/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, part, plural } from "gt-react";
 
+import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { updateClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { isLayerOpenAboveAppModal } from "../chat/composerFocusRedirect";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PickerRowContent } from "../ui/picker-row-content";
@@ -157,6 +161,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const compactSearchButtonRef = useRef<HTMLButtonElement>(null);
+  const tabPressedRef = useRef(false);
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
@@ -193,13 +198,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         !event.altKey;
       if (!isFindShortcut && !isSlashShortcut) return;
 
+      if (isCommandPaletteOpen() || isLayerOpenAboveAppModal()) return;
+
       const target = event.target;
       if (
-        target instanceof HTMLElement &&
-        ((isSlashShortcut &&
+        (isSlashShortcut &&
+          target instanceof HTMLElement &&
           (target.tagName === "INPUT" ||
             target.tagName === "TEXTAREA" ||
             target.isContentEditable)) ||
+        (target instanceof Element &&
           target.closest(
             '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-context-menu="true"], [data-keybinding-capture]',
           ) !== null)
@@ -241,10 +249,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   };
   // The narrow nav collapses to an icon strip with no room for results.
   if (isNarrow && isSearching && !compactSearchOpen) clearSearch();
-  const handleSearchResultClick = (item: SettingsSearchItem) => {
+  const openSettingsTarget = (to: SettingsPath, targetId: string) => {
     setCompactSearchOpen(false);
-    const targetId = item.targetId ?? item.id;
-    if (item.to === "/settings/shared-context") {
+    if (to === "/settings/shared-context") {
       const focus = SharedContextPage.sectionForTargetId(targetId);
       if (focus !== null) {
         requestSharedContextFocus(
@@ -253,7 +260,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         );
       }
       void navigate({
-        to: item.to,
+        to,
         hash: "",
         replace: true,
         hashScrollIntoView: false,
@@ -263,18 +270,33 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       return;
     }
     SharedContextPage.clearFocus();
-    revealSettingsSearchTarget(targetId);
-    if (pathname === item.to && currentHash.replace(/^#/, "") === targetId) {
+    if (pathname === to && currentHash.replace(/^#/, "") === targetId) {
       scrollToSettingsTarget(targetId);
       return;
     }
     void navigate({
-      to: item.to,
+      to,
       hash: targetId,
       replace: true,
       hashScrollIntoView: false,
       state: { settingsTargetHighlight: true },
     });
+  };
+  const handleSearchResultClick = (item: SettingsSearchItem) => {
+    const targetId = item.targetId ?? item.id;
+    revealSettingsSearchTarget(targetId);
+    openSettingsTarget(item.to, targetId);
+  };
+  const handleQueryChange = (value: string) => {
+    if (isHiddenSettingsPhrase(value)) {
+      void updateClientSettings({ hiddenSettingsUnlocked: true });
+      clearSearch();
+      openSettingsTarget("/settings/labs", "hidden-settings");
+      return;
+    }
+    setQuery(value);
+    setScrollActiveResult(true);
+    setActiveResultIndex(0);
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -312,7 +334,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   };
 
   const handleNavKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const isComposing = event.nativeEvent.isComposing || event.keyCode === 229;
+    tabPressedRef.current = event.key === "Tab" && !event.ctrlKey && !isComposing;
+    if (event.key !== "Escape" || isComposing) return;
     if (isSearching && event.target instanceof Node && event.currentTarget.contains(event.target)) {
       event.preventDefault();
       event.stopPropagation();
@@ -333,7 +357,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       role="navigation"
       onKeyDown={handleNavKeyDown}
       onBlur={(event) => {
-        if (!isSearching && !event.currentTarget.contains(event.relatedTarget)) {
+        const movedByTab = tabPressedRef.current;
+        tabPressedRef.current = false;
+        // Tabbing out drops a search so it does not cover the focused control. Focus that moves
+        // any other way, such as to a toast or the command palette, keeps the typed text.
+        if ((!isSearching || movedByTab) && !event.currentTarget.contains(event.relatedTarget)) {
           setCompactSearchOpen(false);
         }
       }}
@@ -373,11 +401,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 nativeInput
                 type="text"
                 value={query}
-                onChange={(event) => {
-                  setQuery(event.currentTarget.value);
-                  setScrollActiveResult(true);
-                  setActiveResultIndex(0);
-                }}
+                onChange={(event) => handleQueryChange(event.currentTarget.value)}
                 onKeyDown={handleSearchKeyDown}
                 onFocus={() => setCompactSearchOpen(true)}
                 placeholder={gt`Search`}
@@ -500,7 +524,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       <SidebarMenu key={environmentId}>
                         <SidebarMenuItem>
                           <SidebarMenuButton
-                            size="lg"
+                            className="h-auto min-h-8"
                             aria-label={mcpIssues.length > 1 ? `${message} (${label})` : message}
                             onClick={() => {
                               setCompactSearchOpen(false);

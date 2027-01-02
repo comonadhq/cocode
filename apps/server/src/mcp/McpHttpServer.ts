@@ -1,4 +1,5 @@
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import { graphemePrefix } from "@cocode/shared/graphemes";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
@@ -18,10 +19,10 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
-import type * as Scope from "effect/Scope";
 import * as AiError from "effect/ai/AiError";
 import * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -35,12 +36,16 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { MCP_PAT_PREFIX, mcpClientScopes } from "@cocode/contracts/auth";
-import { AuthSessionId, type ThreadId } from "@cocode/contracts/baseSchemas";
+import { AuthSessionId, type ProjectId, type ThreadId } from "@cocode/contracts/baseSchemas";
 import { DeviceToolError } from "@cocode/contracts/device";
 import { managedCapabilityDenial } from "@cocode/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@cocode/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@cocode/contracts/orchestratorMcp";
-import { PreviewAutomationError } from "@cocode/contracts/previewAutomation";
+import {
+  type PreviewAutomationConsoleEntry,
+  PreviewAutomationError,
+  type PreviewAutomationNetworkEntry,
+} from "@cocode/contracts/previewAutomation";
 import { ProviderInteractionMode, RuntimeMode } from "@cocode/contracts/providerPolicy";
 import { encodeOAuthScope } from "@cocode/shared/oauthScope";
 
@@ -51,16 +56,23 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
+import * as AgentPullRequestEnds from "../orchestration-v2/AgentPullRequestEnds.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoCodeProjectFileLoader from "../project/CoCodeProjectFileLoader.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
-import { advertisedJsonSchema, withGeminiToolSchemas } from "./advertisedJsonSchema.ts";
+import {
+  advertisedJsonSchema,
+  linkOnlyParameters,
+  withGeminiToolSchemas,
+} from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
+import { CAPTAIN_TOOL_REFUSAL, CAPTAIN_TOOLS } from "./captainTools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpCallCancellation from "./McpCallCancellation.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -273,9 +285,50 @@ const decodeCancellation = Schema.decodeUnknownEffect(
   McpSchema.CancelledNotification.payloadSchema,
 );
 
+const isToolReply = Schema.is(
+  Schema.Struct({
+    id: McpSchema.RequestId,
+    result: Schema.Struct({ isError: Schema.optional(Schema.Literal(false)) }),
+  }),
+);
+
+// Effect omits cancelled calls from a batch and can finish a cancelled POST with an
+// empty 200 event stream. Its HTTP transport emits whole JSON-RPC messages per chunk.
+const trackToolReplies = (
+  response: HttpServerResponse.HttpServerResponse,
+  pending: Set<McpSchema.RequestId>,
+) => {
+  const record = (chunk: Uint8Array) => {
+    if (pending.size === 0) return;
+    for (const line of new TextDecoder().decode(chunk).split("\n")) {
+      if (!line) continue;
+      const data = decodeJsonText(line.startsWith("data:") ? line.slice(5) : line);
+      if (Option.isNone(data)) continue;
+      for (const reply of Array.isArray(data.value) ? data.value : [data.value]) {
+        if (isToolReply(reply)) pending.delete(reply.id);
+      }
+    }
+  };
+  const body = response.body;
+  if (body._tag === "Uint8Array") record(body.body);
+  if (body._tag !== "Stream") return response;
+  return HttpServerResponse.setBody(
+    response,
+    HttpBody.stream(
+      Stream.tap(body.stream, (chunk) => Effect.sync(() => record(chunk))),
+      body.contentType,
+      body.contentLength,
+    ),
+  );
+};
+
 const normalizeMcpHttpResponse = (
   response: HttpServerResponse.HttpServerResponse,
 ): HttpServerResponse.HttpServerResponse => {
+  // Progress must reach the agent as it is sent; compression can hold an event stream back.
+  if (response.body._tag === "Stream") {
+    return HttpServerResponse.setHeader(response, "cache-control", "no-store, no-transform");
+  }
   const bodyIsEmpty =
     response.body._tag === "Empty" ||
     (response.body._tag === "Uint8Array" && response.body.contentLength === 0) ||
@@ -418,6 +471,27 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  // The descriptor reads files, and every forwarded call passes here.
+  const environmentLabel = yield* Effect.cachedWithTTL(
+    Option.isNone(environment)
+      ? Effect.undefined
+      : Effect.map(environment.value.getDescriptor, ({ label }) => label),
+    "1 minute",
+  );
+  /** Names this environment to the agent that gets the linked thread's message. */
+  const withReceiverLabel = Effect.fnUntraced(function* (
+    invocation: McpInvocationContext.McpInvocationScope,
+  ) {
+    const client = invocation.client;
+    if (client?.senderThread === undefined) return invocation;
+    const receiverLabel = yield* environmentLabel;
+    if (receiverLabel === undefined) return invocation;
+    return {
+      ...invocation,
+      client: { ...client, senderThread: { ...client.senderThread, receiverLabel } },
+    };
+  });
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -442,18 +516,32 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   };
   const lookupScope = yield* Effect.scope;
+  // Sibling threads can connect together. Share the running project check, never its
+  // completed answer. Retire the shared handle after one wait so a hung CLI cannot
+  // strand every new thread in that project.
+  const projectChecks = yield* Cache.make({
+    capacity: 1_000,
+    timeToLive: FORGE_LOOKUP_WAIT,
+    lookup: (projectId: ProjectId) =>
+      Effect.cachedWithTTL(
+        Option.isSome(pullRequests)
+          ? pullRequests.value.servesProject(projectId)
+          : Effect.undefined,
+        Duration.zero,
+      ),
+  });
   // Every request reads it, and a remote added mid-thread shows the tools within a minute.
   const forgeOfThread = yield* Cache.make({
     capacity: 1_000,
     timeToLive: Duration.minutes(1),
     lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> =>
-      Option.isNone(pullRequests) || Option.isNone(projections)
+      Option.isNone(projections)
         ? Effect.undefined
         : projections.value.getThreadShell(threadId).pipe(
             Effect.flatMap((thread) =>
               thread === null
                 ? Effect.undefined
-                : pullRequests.value.servesProject(thread.projectId),
+                : Cache.get(projectChecks, thread.projectId).pipe(Effect.flatten),
             ),
             Effect.orElseSucceed(() => undefined),
           ),
@@ -535,7 +623,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const asked = withModeLimit(
-      withLinkLabel(withSenderThread(invocation, request), request),
+      withLinkLabel(yield* withReceiverLabel(withSenderThread(invocation, request)), request),
       request,
     );
     if (asked === undefined) return invalidModeLimit;
@@ -553,6 +641,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
+          : undefined,
+      captainClaimId:
+        limited.client?.linked === true
+          ? request.headers[McpInvocationContext.CAPTAIN_CLAIM_HEADER]
           : undefined,
       linkedEnvironments: linksDisabled === undefined,
       workflows,
@@ -595,8 +687,36 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         );
       }
     }
+    const requestScope = yield* Effect.scope;
+    const pending = new Set<McpSchema.RequestId>();
     return yield* invoked.pipe(
-      Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...admitted,
+        afterResponseSent: (work) =>
+          Effect.withFiber((fiber) => {
+            const id = Context.getOrUndefined(
+              fiber.context,
+              McpSchema.McpRequestContext,
+            )?.requestId;
+            if (id === undefined) return Effect.void;
+            pending.add(id);
+            return Scope.addFinalizerExit(requestScope, (exit) => {
+              if (exit._tag === "Failure" || pending.has(id)) return Effect.void;
+              const response = NodeHttpServerRequest.toServerResponse(request);
+              if (response.statusCode !== 200 || !response.writableEnded) {
+                return Effect.void;
+              }
+              // Node can still be flushing a small response when the HTTP request scope closes.
+              if (response.writableFinished) return work;
+              if (response.destroyed) return Effect.void;
+              return Effect.callback<void>((resume) => {
+                response.once("finish", () => resume(work));
+                response.once("close", () => resume(Effect.void));
+              });
+            });
+          }),
+      }),
+      Effect.map((response) => trackToolReplies(response, pending)),
       Effect.map(normalizeMcpHttpResponse),
       Effect.map((response) => endWithSession(response, request, admitted.client)),
       Effect.map((response) =>
@@ -622,6 +742,8 @@ const MAX_SNAPSHOT_VISIBLE_TEXT_CHARS = 8_000;
 const SNAPSHOT_TEXT_FLOOR_CHARS = 2_000;
 const MAX_SNAPSHOT_LOG_ENTRIES = 40;
 const MAX_SNAPSHOT_LOG_TEXT_CHARS = 500;
+// Per list, the failures that outlast page text and the ARIA tree above their floor.
+const RESERVED_SNAPSHOT_FAILURES = 5;
 const MAX_SNAPSHOT_IDENTIFIER_CHARS = 2_048;
 
 const encodeJsonText = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -648,8 +770,8 @@ type SnapshotMetadata = {
   readonly url: string;
   readonly title: string;
   readonly visibleText: string;
-  readonly consoleEntries: ReadonlyArray<unknown>;
-  readonly networkEntries: ReadonlyArray<unknown>;
+  readonly consoleEntries: ReadonlyArray<PreviewAutomationConsoleEntry>;
+  readonly networkEntries: ReadonlyArray<PreviewAutomationNetworkEntry>;
   readonly actionTimeline: ReadonlyArray<unknown>;
   readonly [key: string]: unknown;
 };
@@ -711,29 +833,42 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
     visibleText: cutText(metadata.visibleText, visibleTextChars),
     ...lists,
   });
+  const consoleLevel = (level: string) =>
+    bounded.consoleEntries.filter((entry) => entry.level === level);
+  const reserved = new Set<unknown>([
+    // Errors come last so that warnings never take their place.
+    ...[...consoleLevel("warning"), ...consoleLevel("error")].slice(-RESERVED_SNAPSHOT_FAILURES),
+    ...bounded.networkEntries
+      .filter((entry) => entry.failed || (entry.status ?? 0) >= 400)
+      .slice(-RESERVED_SNAPSHOT_FAILURES),
+  ]);
+  const isSpare = (entry: unknown) => !reserved.has(entry);
   let text = encodeJsonText(value());
   while (utf8Length(text) > MAX_SNAPSHOT_TEXT_BYTES) {
     // Logs shed first, oldest first. Below the floors, the locator-bearing tree goes last.
     const key =
-      shedOrder.find((candidate) => lists[candidate].length > 0) ??
+      shedOrder.find((candidate) => lists[candidate].some(isSpare)) ??
       (visibleTextChars > SNAPSHOT_TEXT_FLOOR_CHARS
         ? "visibleText"
         : ariaTreeChars > SNAPSHOT_TEXT_FLOOR_CHARS
           ? "accessibilityTree"
-          : visibleTextChars > 0
-            ? "visibleText"
-            : ariaTreeChars > 0
-              ? "accessibilityTree"
-              : undefined);
+          : (shedOrder.find((candidate) => lists[candidate].length > 0) ??
+            (visibleTextChars > 0
+              ? "visibleText"
+              : ariaTreeChars > 0
+                ? "accessibilityTree"
+                : undefined)));
     if (key === undefined) break;
     if (key === "visibleText") {
       visibleTextChars = halveToFloor(visibleTextChars);
     } else if (key === "accessibilityTree") {
       ariaTreeChars = halveToFloor(ariaTreeChars);
     } else {
-      const keep = Math.floor(lists[key].length / 2);
-      dropped[key] += lists[key].length - keep;
-      lists[key] = keep === 0 ? [] : lists[key].slice(-keep);
+      const spare = lists[key].filter(isSpare);
+      const candidates = spare.length > 0 ? spare : lists[key];
+      const shed = new Set(candidates.slice(0, Math.ceil(candidates.length / 2)));
+      dropped[key] += shed.size;
+      lists[key] = lists[key].filter((entry) => !shed.has(entry));
     }
     text = encodeJsonText(value());
   }
@@ -814,8 +949,9 @@ const decodeJsonText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.U
 // the advertised schema merges tagged unions, so strict decoding would reject keys agents were shown.
 const advertisedArgumentsOnly = (tool: Tool.Any) => {
   const { properties } = advertisedJsonSchema(tool);
-  const accepted = new Set(Predicate.isObject(properties) ? Object.keys(properties) : []);
-  const acceptedText = [...accepted].join(", ") || "none";
+  const advertised = Predicate.isObject(properties) ? Object.keys(properties) : [];
+  const accepted = new Set([...advertised, ...linkOnlyParameters(tool)]);
+  const acceptedText = advertised.join(", ") || "none";
   const targetSchema =
     tool.name === "delegate_task" && Predicate.isObject(properties) ? properties.target : undefined;
   const acceptedTarget =
@@ -1639,7 +1775,10 @@ export const layerAttachmentToolkit = Layer.merge(
 export const layerPullRequestsToolkit = servedToolkitRegistration(
   PullRequestsToolkit,
   PullRequestsHandlers.layer,
-).pipe(Layer.provide(PullRequestWatchService.layer));
+).pipe(
+  // The same instance the watch reads, by layer memoization.
+  Layer.provide(Layer.merge(PullRequestWatchService.layer, AgentPullRequestEnds.layer)),
+);
 
 const layerIssuesToolkit = servedToolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 
@@ -1672,6 +1811,31 @@ export const layerInProcessMcpServer = McpServer.middleware<{
     ),
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
+
+// Well under the 60 s idle timeout of the MCP TypeScript SDK and the 120 s of Grok Build's.
+const PROGRESS_INTERVAL = Duration.seconds(30);
+const isProgressToken = Schema.is(McpSchema.ProgressToken);
+
+/**
+ * Secret cards, clones and device boots can take many minutes, while some MCP clients drop a call
+ * that stays silent. A call whose client asked for progress reports it until the call ends.
+ */
+const layerProgressHeartbeat = McpServer.middleware(
+  Effect.map(McpServer.McpServer, (server) => (effect, { method, requestContext }) => {
+    const progressToken = requestContext.requestMetadata?.progressToken;
+    if (method !== "tools/call" || !isProgressToken(progressToken)) return effect;
+    let progress = 0;
+    const heartbeat = Effect.suspend(() =>
+      server.notifications["notifications/progress"]({ progressToken, progress: ++progress }),
+    ).pipe(Effect.delay(PROGRESS_INTERVAL), Effect.forever);
+    return Effect.acquireUseRelease(
+      Effect.forkChild(heartbeat, { startImmediately: true }),
+      () => effect,
+      Fiber.interrupt,
+    );
+  }),
+  { global: true },
+);
 
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   Layer.unwrap(
@@ -1713,11 +1877,12 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
           }),
         ],
         allowSessionTermination: true,
-        registrations,
+        registrations: Layer.merge(registrations, layerProgressHeartbeat),
       }).pipe(Layer.provide(layerMcpAuthMiddleware), Layer.provide(layerMcpOrigin));
     }),
   ).pipe(Layer.provide(McpCallCancellation.layer));
 
+/** Every tool the CoCode MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
   layerOrchestratorToolkit,
@@ -1899,7 +2064,11 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
             ),
           })
           .pipe(
-            Effect.provideService(McpSchema.McpServerClient, client),
+            // The outer call already reports progress for this request's token.
+            Effect.provideService(McpSchema.McpServerClient, {
+              ...client,
+              requestMetadata: undefined,
+            }),
             Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
             Effect.catch(
               (
@@ -1941,9 +2110,28 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
   });
 });
 
+const isCaptain = Effect.map(
+  Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+  Option.exists((scope) => scope.capabilities.has("captain")),
+);
+
+/** A thread that became a captain can still name a tool from its earlier turns. */
+const layerCaptainCalls = McpServer.middleware()(
+  (effect, { method, target }) =>
+    method !== "tools/call" || CAPTAIN_TOOLS.has(target)
+      ? effect
+      : Effect.flatMap(isCaptain, (captain) =>
+          captain
+            ? Effect.fail(new McpSchema.InvalidParams({ message: CAPTAIN_TOOL_REFUSAL }))
+            : effect,
+        ),
+  { global: true },
+);
+
 /**
  * A provider session sending `MCP_TOOL_EXPOSURE_HEADER` (`deferred` or `deferred-proxy`)
- * lists only its core set (plus any tools dynamically loaded in `deferred` mode).
+ * lists only its core set (plus any tools dynamically loaded in `deferred` mode). A captain lists
+ * its own short set, however its client loads tools.
  * Calls are never gated, and every other client lists everything except `tool_search`/`tool_call`.
  */
 const layerDeferredListing = McpServer.visibility(
@@ -1956,6 +2144,9 @@ const layerDeferredListing = McpServer.visibility(
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       if (providerSessionId !== undefined && headers[MCP_DIRECT_TOOLS_HEADER]?.trim() === "1") {
         return CODEX_DIRECT_ONLY_COCODE_TOOL_SET.has(target);
+      }
+      if (Option.exists(scope, ({ capabilities }) => capabilities.has("captain"))) {
+        return CAPTAIN_TOOLS.has(target);
       }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
@@ -1972,6 +2163,7 @@ export const layerToolSearch = Layer.mergeAll(
   servedToolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer),
   Layer.effectDiscard(registerToolCall()),
   layerDeferredListing,
+  layerCaptainCalls,
 ).pipe(Layer.provide(layerToolExposure));
 
 /**

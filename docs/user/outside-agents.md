@@ -1,17 +1,12 @@
 # Outside agents
 
-Connect external agents (Claude Code or Codex in your terminal, ChatGPT, Claude, or any MCP client) to your CoCode environment over MCP to read projects and threads, launch and message threads, and monitor events. An agent signs in once or uses an access token, and you choose what it can do.
+Connect external agents (Claude Code or Codex in your terminal, ChatGPT, Claude, or any MCP client) to your CoCode environment over MCP. Open **Settings → Outside agents** or run **Use CoCode in another app (MCP)** from the command palette. For the reverse direction, see [MCP servers and skills](./tools.md).
 
-## Quick setup
+**Access covers the environment.** A project ID selects a target without restricting access to it. Don't authorize a client that should only see one project.
 
-Set agents up in **Settings → Outside agents** (or open the command palette with `Cmd/Ctrl+K` and run **Use CoCode in another app (MCP)**) and pick the environment with the machine picker. The page shows the environment's MCP URL, CoCode Connect tunnel status, setup for common agents (Claude Code, Codex, ChatGPT, Claude, Poke, Grok Bot, Muse, Instinct, Cursor, VS Code, OpenClaw, Hermes Agent, and others), and the agents that can reach your environments.
+Enable [CoCode Connect](./remote-access.md) for cloud assistants, or [link environments](./remote-access.md#link-another-environment) to reach other machines through the same connection. Copy the **MCP URL** in **Settings → Outside agents**, **Settings → Sharing & access**, **Settings → Environments → Copy MCP URL**, or by running `cocode mcp url` on the host. OAuth requires `https://` or `localhost` (access tokens also work over plain `http://` on trusted networks).
 
-- Cloud assistants (like ChatGPT or Claude) require **CoCode Connect** enabled on the environment.
-- To also reach other machines through the same connection, [link them](./remote-access.md#link-another-environment).
-- To copy the raw MCP endpoint (`https://<environment-address>/mcp`), use **Settings → Outside agents**, **MCP URL** in **Settings → Sharing & access**, or **Copy MCP URL** in **Settings → Environments** for a saved remote environment.
-- OAuth requires `https://` or `localhost` (plain `http://` LAN/Tailscale addresses cannot complete OAuth; an access token works over plain `http://` on a trusted network, though anyone on that network can read the token).
-
-### CLI clients and ChatGPT
+## CLI clients and ChatGPT
 
 - **Claude Code**:
   ```sh
@@ -48,19 +43,17 @@ cocode auth token create --label ci --access read-only --ttl 30d
   - **Claude Code**: `claude mcp add --transport http cocode https://<environment-address>/mcp --header "Authorization: Bearer $COCODE_TOKEN"`
   - **Codex** (`~/.codex/config.toml`): set `url = "https://<environment-address>/mcp"` and `bearer_token_env_var = "COCODE_TOKEN"` under `[mcp_servers.cocode]`.
 
-## Available tools and limits
+Call `cocode_thread_launch` with a `title`, a `message`, and either `projectId` or `scratch: true`. Include a unique `clientRequestId` for recovery. Follow up with `cocode_thread_wait` or `cocode_thread_read`. Outside agents can't be woken automatically.
 
-Tools that act as a running CoCode thread (`delegate_task`, `create_threads`, `request_secret`, `html_render`, `preview_*`, `device_*`, `cocode_worktree_handoff`) only work for agents running **inside** CoCode.
+If a launch reply is lost, call `cocode_thread_list` in the same session and environment before retrying. Pass the original `clientRequestId` and `projectId` (for Scratch, use `allProjects: true`).
 
-- Use `cocode_thread_launch` + `cocode_thread_wait` / `cocode_thread_read` to run and follow work.
-- Pass `projectId` or `threadId` explicitly (or `allProjects: true` on `cocode_thread_list`).
 - **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones buffered in memory) for turn, approval, guest, PR watch, and workflow events. For local webhook testing, set `COCODE_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
 ### Request a completion notice
 
 An agent inside CoCode can pass `notifyOnCompletion: true` to `cocode_thread_launch`.
 CoCode queues one notice for that agent after the first run and its delegated work finish.
-The notice can start another paid turn. A restart, a lost connection or a wait over 24 hours can prevent delivery.
+The notice can start another paid turn. A restart, a lost connection, or a wait over 24 hours can prevent delivery.
 Outside clients can use `cocode_thread_wait` with the returned run ID.
 
 ### Stop a run that does not respond
@@ -84,37 +77,22 @@ cocode thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
+- Without `--worktree`, a thread starts where the project's new threads do by default. Pass `--local` to start it in the project folder even when that default is a new worktree.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
-- To start a fresh provider session in the same thread, pass `--fresh` to `cocode thread send`. The composer's `/clear` does not work here: `cocode thread send` passes it to the provider as ordinary message text.
-
-Use `cocode thread settle "$id"` to move a finished thread out of the active list. If a turn is running, it settles when the turn ends. Run `cocode thread unsettle "$id"` or send a message to bring it back.
-
-For scripts, `cocode thread show "$id" --json` includes each message's author in `createdBy` and how it arrived in `creationSource`.
-
-### Change the model
-
-Run `cocode thread configure "$id"` to see the saved provider, model and options. Add `--json` for scripts.
-Give both `--provider` and `--model` to save a selection. Repeat `--option` for each model option.
-
-```sh
-cocode thread configure "$id" --provider codex --model gpt-6.3-astra --option reasoningEffort=high
-```
-
-The command prints the saved selection. It leaves the permission mode unchanged.
+- `cocode thread configure` changes the next turn's model (wait for idle before switching providers; leaves permission mode unchanged).
+- `cocode thread send` answers a pending question. Pass `--fresh` to start a fresh provider session after answering (literal `/clear` here sends text).
+- Use `cocode thread settle "$id"` to move a finished thread out of the active list, and `cocode thread unsettle "$id"` (or send a message) to reopen.
+- For scripts, `cocode thread show "$id" --json` includes each message's author in `createdBy` and how it arrived in `creationSource`.
 
 ### Answer a question
 
-`cocode thread list` shows `needs input` when a thread needs a response. `cocode thread send` answers that question instead of queuing a new turn. With `--fresh` it exits with an error until the question is answered.
-
-Run `cocode thread questions "$id"` to find the request ID, question ID, and option values. Add `--json` for scripts.
-For a request with one question, pass the exact option value or your own text if the question allows it.
+`cocode thread list` shows `needs input` when a thread needs a response. Run `cocode thread questions "$id"` (`--json` for scripts) to find the request ID, question ID, and option values, then answer single-question prompts directly:
 
 ```sh
 cocode thread answer "$id" "blue-1" --request request-2 --question color
 ```
 
-Use CoCode for approvals, structured questionnaires, requests with several questions, and questions that allow multiple selections.
-If a request closes, check the current questions before you answer again.
+Use CoCode for approvals, structured questionnaires, multi-question requests, and multi-select questions. If a request closes, check the current questions before answering again.
 
 ## See and revoke agents
 

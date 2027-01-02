@@ -22,6 +22,7 @@ import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { useCloseOnBack } from "../ui/open-popups";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import {
@@ -54,7 +55,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { expandedImageKey } from "./ExpandedImagePreview";
+import { expandedImageKey, renewExpandedImageSrc } from "./ExpandedImagePreview";
 import { registerChatOverlay } from "./threadOverlayRetention";
 import { mediaReferenceFileName } from "@cocode/client-runtime/media-reference";
 import { mediaMimeType, mediaMimeTypeFromExtension } from "@cocode/shared/mediaPreview";
@@ -105,17 +106,26 @@ function MediaActionButton(props: {
 }
 
 function AddToChatButton(props: {
+  readonly itemKey: number;
   readonly disabled: boolean;
   readonly labelled: boolean;
   readonly onAdd: () => Promise<unknown>;
 }) {
   const gt = useGT();
-  const [adding, setAdding] = useState(false);
+  const [addingKeys, setAddingKeys] = useState<ReadonlySet<number>>(() => new Set());
+  const adding = addingKeys.has(props.itemKey);
   const disabled = props.disabled || adding;
   const label = gt`Add to chat`;
   const add = () => {
-    setAdding(true);
-    void props.onAdd().finally(() => setAdding(false));
+    const { itemKey } = props;
+    setAddingKeys((current) => new Set(current).add(itemKey));
+    void props.onAdd().finally(() => {
+      setAddingKeys((current) => {
+        const next = new Set(current);
+        next.delete(itemKey);
+        return next;
+      });
+    });
   };
   return props.labelled ? (
     <Button
@@ -329,6 +339,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   });
   // A saved edit replaces the draft's bytes; show them here without reopening the preview.
   const [editedImages, setEditedImages] = useState<Readonly<Record<number, EditedImage>>>({});
+  const [renewedSrcs, setRenewedSrcs] = useState<Readonly<Record<number, string>>>({});
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const ownerWindow = useOwnerWindow();
   const [returnFocus] = useState(() => {
@@ -354,7 +365,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const imageCount = remaining.length;
   const index = remaining.find((position) => position >= current) ?? remaining.at(-1) ?? current;
   const place = remaining.indexOf(index);
-  const previewItem = preview.images[index];
+  const originalItem = preview.images[index];
+  const renewedSrc = renewedSrcs[index];
+  const previewItem =
+    originalItem && renewedSrc ? { ...originalItem, src: renewedSrc } : originalItem;
+  const asset = previewItem?.actionsSource?.asset;
+  const refreshAssetUrl = useAssetUrlRefresh(asset?.environmentId ?? null, asset?.resource ?? null);
   const editedImage = editedImages[index];
   const item =
     previewItem && editedImage
@@ -430,8 +446,23 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   };
 
   const startEdit = (target: ImageAnnotationTarget) => {
+    zoomableImageRef.current?.rememberPan();
     setEditStatus({ dirty: false, saving: false });
     setDrawing({ itemKey, picture, target });
+  };
+
+  const onImageError = async (failedSrc: string | null) => {
+    setDrawing(null);
+    setEditStatus({ dirty: false, saving: false });
+    // A gallery signs every image when it opens, so one reached later may have expired.
+    if (originalItem && originalItem.src !== null && !editedImage && !renewedSrc) {
+      const src = await renewExpandedImageSrc(originalItem, refreshAssetUrl);
+      if (src) {
+        setRenewedSrcs((current) => ({ ...current, [index]: src }));
+        return;
+      }
+    }
+    reportFailure(failedSrc);
   };
   const exitEdit = () => {
     // Commit the exit before focusing so the hidden header and its draw button show again.
@@ -441,6 +472,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const cancelEdit = () => {
     if (!editStatus.saving) exitEdit();
   };
+  // Drawing is a layer of its own: Back leaves it first, then closes the preview.
+  useCloseOnBack(editing && !editStatus.saving, exitEdit);
+  // A save cannot be cancelled. Its own watcher takes that Back, so drawing watches again if it fails.
+  useCloseOnBack(editStatus.saving, () => {});
 
   const navigateImage = (direction: -1 | 1) => {
     if (editing) {
@@ -513,7 +548,11 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         // While drawing, Escape cancels the drawing and nothing else closes the preview.
         if (editing) {
           eventDetails.cancel();
-          if (eventDetails.reason === "escape-key") cancelEdit();
+          if (eventDetails.reason === "escape-key") {
+            // Base UI skips preventDefault on a cancelled close. Chromium would also fire the preview's CloseWatcher.
+            eventDetails.event.preventDefault();
+            cancelEdit();
+          }
           return;
         }
         close();
@@ -686,6 +725,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               ) : null}
               {addToChat ? (
                 <AddToChatButton
+                  itemKey={index}
                   labelled={stored !== undefined}
                   disabled={mediaUnavailable}
                   onAdd={() => addToChat(media.readAttachmentFile)}
@@ -733,7 +773,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   placeholder={picture.placeholder}
                   name={item.name}
                   mimeType={itemMimeType(item)}
-                  onError={() => reportFailure(picture.src)}
+                  onError={() => {
+                    void onImageError(picture.src);
+                  }}
                   overlay={
                     editing ? (
                       <ImageAnnotationOverlay

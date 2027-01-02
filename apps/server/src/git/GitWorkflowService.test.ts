@@ -50,10 +50,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
         yield* driver.execute({ operation: "test.setupRepo", cwd, args });
       }
       const found = yield* Effect.forEach(
-        ["main", "feature/topic", "alias", "mirrored", "cocode/renamed", "feature/*"],
+        ["main", "feature/topic", "alias", "mirrored", "topic", "cocode/renamed", "feature/*"],
         (refName) => workflow.hasRefNamed({ cwd, refName }),
       );
-      assert.deepEqual(found, [true, true, true, true, false, false]);
+      assert.deepEqual(found, [true, true, true, true, false, false, false]);
     }).pipe(Effect.scoped, Effect.provide(layerGitWorkflow())),
   );
 

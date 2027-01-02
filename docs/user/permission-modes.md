@@ -25,10 +25,11 @@ When an agent below **Full access** opens a PR using CoCode's built-in pull requ
 
 Providers enforce permissions differently, and some read-only actions proceed even in **Supervised**:
 
-- Codex, Claude, Cursor, Grok, and fx support **Auto**. Antigravity support depends on your account. [Muse Code](./providers-muse.md#models-permissions-and-limitations) needs an available reviewer. Providers that do not offer **Auto**, including OpenCode, use **Supervised**.
-- **Claude**: In **Auto**, asks about actions its review leaves open (unavailable if disabled in Claude settings or by the model). In **Full access**, Claude's own settings can still require approval or block dangerous removals. While an approval is pending, typing a reply declines it with feedback directly to that agent or subagent.
-- **Codex**: In **Full access**, skips dangerous-command prompts, though managed network restrictions can still prompt unless commands were allowed for the session.
-- **Grok**: No **Auto-accept edits** (falls back to Supervised). File approvals offer session-wide allow; command approvals do not.
+- **Auto mode**: Supported by Codex, Claude, Cursor, Grok Build, Antigravity (account-dependent; falls back to Supervised if unavailable), [Muse Code](./providers-muse.md#models-permissions-and-limitations), fx, and GitHub Copilot. Providers without an equivalent (including OpenCode) fall back to asking.
+- **Claude**: Can block dangerous commands or ask even in Full access. Replying during an approval declines it with your feedback. Check **Needs you** for blocked work.
+- **Codex**: Follows managed sandbox restrictions. If Full access becomes unavailable, an existing thread can run Supervised instead. Network restrictions can still prompt.
+- **Cursor**: **Supervised** works like **Auto**, using Auto-review and the SDK sandbox. Restricted modes run workspace edits and sandboxed commands without asking. Replying during an approval declines it with your feedback. See [Cursor permission modes](./cursor.md#permission-modes) for details.
+- **Grok Build**: No **Auto-accept edits** (falls back to Supervised). File approvals offer session-wide allow; command approvals do not.
 - **fx**: No **Auto-accept edits**; **Full access** requires fx 0.0.14+ (otherwise falls back to Supervised).
 - **Muse Code** uses **Supervised** for **Auto-accept edits**.
 - [Kiro](./providers-kiro.md#permission-modes) supports **Supervised** and **Full access**. Other modes use **Supervised**, where Kiro also asks you to review file changes.

@@ -17,6 +17,7 @@ import { makePiAdapter, PI_PROVIDER, PiAdapterDriver, type PiAdapterOptions } fr
 import {
   PI_COCODE_COMPACTION_POINT_COMMAND,
   PI_COCODE_PREPARED_COMPACTION_COMMAND,
+  PI_COCODE_INLINE_CONTEXT_COMMAND,
   PI_COCODE_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
 import type { PiRpcRecord } from "./rpc.ts";
@@ -214,6 +215,7 @@ export interface FakePiOptions {
 const SERVICE_TIER_CMD = `/${PI_COCODE_SERVICE_TIER_COMMAND}`;
 const EXTENSION_CMDS = [
   SERVICE_TIER_CMD,
+  `/${PI_COCODE_INLINE_CONTEXT_COMMAND}`,
   `/${PI_COCODE_PREPARED_COMPACTION_COMMAND}`,
   `/${PI_COCODE_COMPACTION_POINT_COMMAND}`,
 ];
@@ -348,6 +350,13 @@ export const makeFakePi = Effect.fn("FakePi.make")(function* (options: FakePiOpt
       }
       case "get_available_models":
         return { ...base, data: { models: s.models } };
+      case "get_commands":
+        return {
+          ...base,
+          data: {
+            commands: EXTENSION_CMDS.map((c) => ({ name: c.slice(1), source: "extension" })),
+          },
+        };
       case "new_session":
         s.sessionFile = `/fake/new-${++s.sessionGeneration}.jsonl`;
         s.serviceTier = null;

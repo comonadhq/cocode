@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
+import * as CliError from "effect/cli/CliError";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
@@ -564,6 +565,27 @@ const migrationEntries = [
     "PublishedAttachmentsInlineWorkOutput",
     () => import("./Migrations/192_PublishedAttachmentsInlineWorkOutput.ts"),
   ],
+  [193, "ResumingMessageIndex", () => import("./Migrations/193_ResumingMessageIndex.ts")],
+  [
+    194,
+    "RunningNativeSubagentIndex",
+    () => import("./Migrations/194_RunningNativeSubagentIndex.ts"),
+  ],
+  [
+    195,
+    "RefreshMultilineInlineCodeSearchText",
+    () => import("./Migrations/195_RefreshMultilineInlineCodeSearchText.ts"),
+  ],
+  [
+    196,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/196_SharedSessionSubagentIndexes.ts"),
+  ],
+  [197, "LaunchNotices", () => import("./Migrations/197_LaunchNotices.ts")],
+  [198, "SubagentThreadIndex", () => import("./Migrations/198_SubagentThreadIndex.ts")],
+  [199, "RunInstanceExecutionOrder", () => import("./Migrations/199_RunInstanceExecutionOrder.ts")],
+  [200, "FewerTurnItemIndexes", () => import("./Migrations/200_FewerTurnItemIndexes.ts")],
+  [201, "ProgressWrites", () => import("./Migrations/201_ProgressWrites.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -571,7 +593,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 85, 86, 89, 90, 92, 96, 97, 98, 101, 132, 134, 138, 143, 153, 157,
-  165, 167, 169, 172, 186, 187, 190, 191, 192,
+  165, 167, 169, 172, 186, 187, 190, 191, 192, 193, 195,
 ]);
 const READ_AHEAD_MIGRATION_IDS: ReadonlySet<number> = new Set([143, 153, 157, 187, 191, 192]);
 
@@ -695,6 +717,16 @@ export function checkMigrationHistory(
   return { history, latest, preview: history !== recorded };
 }
 
+/**
+ * Callers check the tag of Effect's error, so this extends it. The message says which build to
+ * start, so the CLI prints it without a stack trace.
+ */
+class UnsupportedMigrationHistoryError extends Migrator.MigrationError {
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
@@ -706,7 +738,10 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   `;
   const result = checkMigrationHistory(recorded, throughId);
   if (result.reason !== undefined) {
-    return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
+    return yield* new UnsupportedMigrationHistoryError({
+      kind: "BadState",
+      message: result.reason,
+    });
   }
   const divergent = result.history.flatMap(({ id, name }) => {
     const expected = manifestNames.get(id);

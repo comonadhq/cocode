@@ -1,11 +1,12 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,
-  RelayManagedEndpoint,
 } from "@cocode/contracts/relay";
 import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@cocode/contracts/relay";
+import { decodeRelayJwt } from "@cocode/shared/relayJwt";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -47,7 +48,12 @@ export class RelayEnvironmentDiscovery extends Context.Service<
   RelayEnvironmentDiscovery,
   {
     readonly state: SubscriptionRef.SubscriptionRef<RelayEnvironmentDiscoveryState>;
+    /** Lists the account again and checks every machine. */
     readonly refresh: Effect.Effect<void>;
+    /** The same when nobody asked for it, which leaves out the machines that are connected. */
+    readonly relist: Effect.Effect<void>;
+    /** Asks about the tunnel of one listed machine, also while it is connected another way. */
+    readonly check: (environmentId: EnvironmentId) => Effect.Effect<void>;
   }
 >()("@cocode/client-runtime/relay/discovery/RelayEnvironmentDiscovery") {}
 
@@ -69,13 +75,29 @@ export function relayEnvironmentRegistration(
   return state.listed ? "unregistered" : "unknown";
 }
 
-function sameEndpoint(left: RelayManagedEndpoint, right: RelayManagedEndpoint): boolean {
-  return (
-    left.httpBaseUrl === right.httpBaseUrl &&
-    left.wsBaseUrl === right.wsBaseUrl &&
-    left.providerKind === right.providerKind
-  );
-}
+/** CoCode Connect's last word on a machine's tunnel. Null while nobody has asked. */
+export const relayTunnelStatus = (
+  state: RelayEnvironmentDiscoveryState,
+  environmentId: string,
+): RelayEnvironmentStatusResponse["status"] | null =>
+  Option.getOrNull(state.environments.get(environmentId)?.status ?? Option.none())?.status ?? null;
+
+const sameEndpoint = (
+  left: RelayClientEnvironmentRecord["endpoint"],
+  right: RelayClientEnvironmentRecord["endpoint"],
+) =>
+  left.httpBaseUrl === right.httpBaseUrl &&
+  left.wsBaseUrl === right.wsBaseUrl &&
+  left.providerKind === right.providerKind;
+
+/** CoCode Connect keeps the name from the last link; the host's signed answer has its current one. */
+const withSignedLabel = (
+  environment: RelayClientEnvironmentRecord,
+  status: RelayEnvironmentStatusResponse | undefined,
+): RelayClientEnvironmentRecord =>
+  status?.descriptor === undefined
+    ? environment
+    : { ...environment, label: status.descriptor.label };
 
 function validateStatus(
   environment: RelayClientEnvironmentRecord,
@@ -111,10 +133,23 @@ function validateStatus(
   return Effect.succeed(status);
 }
 
+const relayAccountId = Effect.fn("clientRuntime.discovery.relayAccountId")(function* (
+  clerkToken: string,
+) {
+  const claims = yield* decodeRelayJwt(clerkToken).pipe(Effect.option);
+  const sub = Option.isSome(claims) ? claims.value.sub : undefined;
+  return typeof sub === "string" && sub.length > 0 ? Option.some(sub) : Option.none<string>();
+});
+
 const FOCUS_CHECK_COOLDOWN_MS = 30_000;
 
 export interface RelayEnvironmentDiscoveryOptions {
   readonly readRelayGeneration?: Effect.Effect<number>;
+  /**
+   * Whether this device is connected to a machine, once an attempt under way has ended. Only
+   * `refresh` asks CoCode Connect more about those: they are online.
+   */
+  readonly isConnected?: (environmentId: EnvironmentId) => Effect.Effect<boolean>;
 }
 
 /** @public */
@@ -136,6 +171,8 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
   const listedOwner = yield* Ref.make<ClientCapabilities.CloudSessionIdentity | undefined>(
     undefined,
   );
+  /** The account the last refresh began with. */
+  const refreshedIdentity = yield* Ref.make(Option.none<ClientCapabilities.CloudSessionIdentity>());
   const offlineReportFingerprints = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
 
   const clearOfflineReport = Effect.fn("RelayEnvironmentDiscovery.clearOfflineReport")(function* (
@@ -152,9 +189,11 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
   });
 
   const updateEnvironment = Effect.fn("RelayEnvironmentDiscovery.updateEnvironment")(function* (
+    isCurrent: Effect.Effect<boolean>,
     environmentId: string,
     update: (current: RelayDiscoveredEnvironment) => RelayDiscoveredEnvironment,
   ) {
+    if (!(yield* isCurrent)) return;
     yield* SubscriptionRef.update(state, (current) => {
       const entry = current.environments.get(environmentId);
       if (entry === undefined) {
@@ -204,11 +243,9 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
       } else {
         yield* clearOfflineReport(environment.environmentId);
       }
-      const live = result.success.descriptor;
-      yield* updateEnvironment(environment.environmentId, (current) => ({
+      yield* updateEnvironment(isCurrent, environment.environmentId, (current) => ({
         ...current,
-        // CoCode Connect keeps the name from the last link; the host's signed answer has its current one.
-        environment: live === undefined ? environment : { ...environment, label: live.label },
+        environment: withSignedLabel(environment, result.success),
         availability: result.success.status,
         status: Option.some(result.success),
         error: Option.none(),
@@ -217,11 +254,15 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
     }
 
     yield* clearOfflineReport(environment.environmentId);
-    yield* updateEnvironment(environment.environmentId, (current) => ({
-      ...current,
-      availability: "error",
-      error: Option.some(result.failure),
-    }));
+    yield* updateEnvironment(isCurrent, environment.environmentId, (current) => {
+      const moved = !sameEndpoint(current.environment.endpoint, environment.endpoint);
+      return {
+        ...current,
+        ...(moved ? { environment, status: Option.none() } : {}),
+        availability: "error",
+        error: Option.some(result.failure),
+      };
+    });
   });
 
   const beginList = Ref.set(focusCheckRequested, false).pipe(
@@ -247,11 +288,42 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
     );
   });
 
+  const checkStatuses = (
+    isCurrent: Effect.Effect<boolean>,
+    clerkToken: string,
+    environments: ReadonlyArray<RelayClientEnvironmentRecord>,
+    isConnected: RelayEnvironmentDiscoveryOptions["isConnected"],
+  ) =>
+    Effect.forEach(
+      environments,
+      Effect.fnUntraced(function* (environment) {
+        const { environmentId } = environment;
+        if (isConnected === undefined || !(yield* isConnected(environmentId))) {
+          return yield* refreshStatus(isCurrent, clerkToken, environment);
+        }
+        yield* updateEnvironment(isCurrent, environmentId, (current) => {
+          // An answer about the old address says nothing about a new one.
+          const status = sameEndpoint(current.environment.endpoint, environment.endpoint)
+            ? current.status
+            : Option.none();
+          return {
+            environment: withSignedLabel(environment, Option.getOrUndefined(status)),
+            status,
+            availability: "online",
+            error: Option.none(),
+          };
+        });
+      }),
+      { concurrency: "unbounded", discard: true },
+    );
+
   const list = Effect.fn("RelayEnvironmentDiscovery.list")(function* (
     mode: "refresh" | "foreground",
+    isConnected: RelayEnvironmentDiscoveryOptions["isConnected"],
   ) {
     if (mode === "foreground" && !(yield* Ref.get(hasRefreshed))) return;
     yield* Ref.set(hasRefreshed, true);
+    yield* Ref.set(refreshedIdentity, yield* session.identity);
     if ((yield* connectivity.status) === "offline") {
       yield* SubscriptionRef.update(state, (current) => ({
         ...current,
@@ -276,6 +348,7 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
     const keepRows =
       mode === "foreground" &&
       previous.listed &&
+      Option.isNone(previous.error) &&
       owner !== undefined &&
       owner === (yield* Ref.get(listedOwner)) &&
       previous.relayGeneration === relayGeneration;
@@ -298,6 +371,14 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
       }
       if (!(yield* isCurrent)) return;
       const clerkToken = token.success;
+      const accountId = yield* relayAccountId(clerkToken);
+      // This list decides which machines the client keeps, so it has to be the signed-in account's.
+      if (Option.isNone(accountId) || accountId.value !== owner.accountId) {
+        return yield* new ConnectionBlockedError({
+          reason: "authentication",
+          ...translatableDetail(msg("The CoCode Connect session is unavailable.")),
+        });
+      }
       yield* beginList;
       const { environments } = yield* relay
         .listEnvironments({ clerkToken })
@@ -328,14 +409,11 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
       return;
     }
     const { clerkToken, environments } = result.success;
-    const unchanged =
+    const sameSet =
       keepRows &&
       environments.length === previous.environments.size &&
-      environments.every(({ environmentId, endpoint, linkedAt }) => {
-        const known = previous.environments.get(environmentId)?.environment;
-        return known?.linkedAt === linkedAt && sameEndpoint(known.endpoint, endpoint);
-      });
-    if (!unchanged) {
+      environments.every(({ environmentId }) => previous.environments.has(environmentId));
+    if (!sameSet) {
       const next = new Map<string, RelayDiscoveredEnvironment>();
       for (const environment of environments) {
         next.set(environment.environmentId, {
@@ -354,23 +432,42 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
       }));
     }
 
-    yield* Effect.forEach(
-      environments,
-      (environment) => refreshStatus(isCurrent, clerkToken, environment),
-      { concurrency: "unbounded", discard: true },
-    );
+    yield* checkStatuses(isCurrent, clerkToken, environments, isConnected);
     if (!(yield* isCurrent)) {
-      if (!unchanged) yield* SubscriptionRef.set(state, EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
+      if (!sameSet) yield* SubscriptionRef.set(state, EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
       return;
     }
     yield* startFocusCooldown(generation);
-    if (!unchanged) {
+    if (!sameSet) {
       yield* SubscriptionRef.update(state, (current) => ({ ...current, refreshing: false }));
     }
   });
 
-  const refresh = refreshLock.withPermits(1)(list("refresh"));
-  const checkRegistrations = list("foreground");
+  const refresh = refreshLock.withPermits(1)(list("refresh", undefined));
+  const relist = refreshLock.withPermits(1)(list("refresh", options?.isConnected));
+  const checkRegistrations = list("foreground", options?.isConnected);
+
+  const check = Effect.fn("RelayEnvironmentDiscovery.check")(
+    function* (environmentId: EnvironmentId) {
+      if ((yield* connectivity.status) === "offline") return;
+      // A list that is running ends first, and then has the machine.
+      const entry = (yield* SubscriptionRef.get(state)).environments.get(environmentId);
+      if (entry === undefined) return;
+      const generation = yield* Ref.get(accountGeneration);
+      const owner = Option.getOrUndefined(yield* session.identity);
+      if (owner === undefined) return;
+      const isCurrent = Effect.gen(function* () {
+        return (
+          (yield* Ref.get(accountGeneration)) === generation &&
+          Option.getOrUndefined(yield* session.identity) === owner
+        );
+      });
+      yield* refreshStatus(isCurrent, yield* session.clerkToken, entry.environment);
+    },
+    Effect.catch((error) => Effect.logDebug("Relay tunnel check failed", { error })),
+    (self) => refreshLock.withPermits(1)(self),
+  );
+
   const focusCooldownRemainingMs = Effect.gen(function* () {
     const remaining = (yield* Ref.get(focusCooldownEndsAtMs)) - (yield* Clock.currentTimeMillis);
     // Capped so a wall clock set backwards cannot hold focus checks off for longer.
@@ -416,10 +513,21 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
             offline: true,
           }))
         : Effect.gen(function* () {
-            if (!(yield* Ref.get(hasRefreshed))) return;
-            yield* SubscriptionRef.update(state, (current) =>
-              current.offline ? { ...current, offline: false } : current,
-            );
+            // An online status can also be the first one, which is no reconnect. A list still
+            // running has yet to say whether it found the device offline, so wait for it.
+            const current = yield* refreshLock.withPermits(1)(SubscriptionRef.get(state));
+            const failed =
+              current.offline ||
+              Option.isSome(current.error) ||
+              Array.from(current.environments.values()).some(
+                (entry) => entry.availability === "error",
+              );
+            if (!failed || !(yield* Ref.get(hasRefreshed))) return;
+            if (current.offline) {
+              yield* SubscriptionRef.update(state, (value) =>
+                value.offline ? { ...value, offline: false } : value,
+              );
+            }
             yield* Ref.set(registrationCheckRequested, true);
             yield* requestRegistrationChecks.pipe(Effect.forkScoped);
           }),
@@ -428,13 +536,24 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
   );
   yield* wakeups.changes.pipe(
     Stream.runForEach((reason) =>
-      reason === "credentials-changed"
+      reason === "credentials-changed" || reason === "credentials-loaded"
         ? Effect.gen(function* () {
+            // A launch can restore the account before the first list asks for it. That list
+            // already has this account, so another would check every machine a second time.
+            const identity = yield* session.identity;
+            if (
+              reason === "credentials-loaded" &&
+              Option.isSome(identity) &&
+              Option.getOrUndefined(yield* Ref.get(refreshedIdentity)) === identity.value &&
+              Option.isNone((yield* SubscriptionRef.get(state)).error)
+            ) {
+              return;
+            }
             yield* Ref.update(accountGeneration, (current) => current + 1);
             yield* Ref.set(listedOwner, undefined);
             yield* Ref.set(offlineReportFingerprints, new Map());
             yield* SubscriptionRef.set(state, EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE);
-            yield* refresh.pipe(Effect.forkScoped);
+            yield* relist.pipe(Effect.forkScoped);
           })
         : ConnectionWakeups.shouldRelistAccountAfterWakeup(reason)
           ? Ref.set(
@@ -446,5 +565,5 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
     Effect.forkScoped,
   );
 
-  return RelayEnvironmentDiscovery.of({ state, refresh });
+  return RelayEnvironmentDiscovery.of({ state, refresh, relist, check });
 });

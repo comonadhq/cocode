@@ -10,7 +10,13 @@ import { reportAtomCommandResult, settlePromise } from "../state/runtime.ts";
 export interface CloudAccountSource {
   readonly addListener: (
     listener: (resources: {
-      readonly client?: { readonly id?: string | null | undefined } | null | undefined;
+      readonly client?:
+        | {
+            readonly id?: string | null | undefined;
+            readonly signedInSessions?: ReadonlyArray<unknown> | undefined;
+          }
+        | null
+        | undefined;
       readonly user?: { readonly id: string } | null | undefined;
       readonly authConfirmed?: boolean | undefined;
     }) => void,
@@ -88,6 +94,8 @@ export interface CloudAccountHandlers<S extends CloudAccountSource> {
     readonly isAccountTransition: boolean;
   }) => void;
   readonly onSignOutTransition?: () => void;
+  /** Runs at once for every signed-in account the source names, before any cleanup or restore. */
+  readonly onAccountObserved?: (accountId: string, source: S) => void;
   /** Releases credentials when the service stops observing a Clerk instance. */
   readonly detach: () => void;
   /** Runs on every state change. Each client writes the state to `cloudAccountStateAtom`. */
@@ -197,6 +205,7 @@ export function createCloudAccountService<S extends CloudAccountSource>(
   };
 
   const observe = (source: S, next: string | null) => {
+    if (next !== null) handlers.onAccountObserved?.(next, source);
     const previousState = state;
     if (previousState._tag === "Failed" && previousState.accountId === next) {
       retry();
@@ -240,10 +249,12 @@ export function createCloudAccountService<S extends CloudAccountSource>(
           const next = resources.user?.id ?? null;
           // An unreachable auth service at launch looks signed out; stay unobserved
           // until it confirms the sign-out, so saved environments survive offline starts.
+          // A client that loads later emits before one of its sessions is selected.
           const confirmedSignOut =
             resources.authConfirmed !== undefined
               ? resources.authConfirmed
-              : isClientFromClerkApi(resources.client);
+              : isClientFromClerkApi(resources.client) &&
+                !resources.client?.signedInSessions?.length;
           if (next === null && state._tag === "Unobserved" && !confirmedSignOut) {
             return;
           }

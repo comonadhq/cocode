@@ -215,6 +215,12 @@ function setup(input: {
         Effect.map((lease) => ({
           ...lease,
           prepared: { ...lease.prepared, environmentId: primaryId },
+          session: {
+            ...lease.session,
+            initialConfig: Effect.succeed(config),
+            subscribeServerConfig: () =>
+              Stream.make({ version: 1 as const, type: "snapshot" as const, config }),
+          },
         })),
       ),
   };

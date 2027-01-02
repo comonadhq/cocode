@@ -1,8 +1,9 @@
+import { modelProviderNote } from "@cocode/client-runtime/settings-models";
 import type { ProjectId } from "@cocode/contracts/baseSchemas";
 import type { ModelSelection } from "@cocode/contracts/modelSelection";
 import type { ServerProvider } from "@cocode/contracts/server";
 import type { UnifiedSettings } from "@cocode/contracts/settings";
-import { mSource, msg } from "gt-react";
+import { mSource } from "gt-react";
 
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";
 import {
@@ -50,16 +51,13 @@ export function resolveDefaultModelSettingsPresentation(
     !savedEntry.isAvailable ||
     resolved?.instanceId !== saved.instanceId
   ) {
-    return { selection: saved, providerNote: providerNote(savedEntry, resolve) };
+    return {
+      selection: saved,
+      providerNote: modelProviderNote(savedEntry && { ...savedEntry, isAvailable: false }, resolve),
+    };
   }
   return {
     selection: resolveEffectiveDefaultModelSelection(input.settings, input.providers, resolved),
     providerNote: null,
   };
-}
-
-function providerNote(entry: ProviderInstanceEntry | undefined, resolve: MessageResolver): string {
-  if (!entry) return resolve(msg("This provider is not available on this environment."));
-  if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
-  return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
 }

@@ -194,6 +194,7 @@ it.each([
   [`${url}/commits/${"a".repeat(40)}`, "code"],
   [`${url}/commits`, "commits"],
   [`${url}/checks?check_run_id=1`, "checks"],
+  [`${url}/artifacts`, "artifacts"],
   [`${forgejo}/files`, "code"],
   [`${bitbucket}/diff`, "code"],
   [`${bitbucket}/commits`, "commits"],

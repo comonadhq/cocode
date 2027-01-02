@@ -1,29 +1,10 @@
 # Appearance and themes
 
-Customize CoCode's theme, light/dark appearance, math rendering, motion, and custom CSS. Appearance settings are saved per device or browser.
+In **Settings → Appearance**, choose light, dark, or system mode and a theme for each. Press `Cmd+Option+A` (macOS) or `Ctrl+Alt+A` (Linux) to open the theme picker, or `Cmd+Option+Shift+A` / `Ctrl+Alt+Shift+A` to cycle modes. Mobile keeps separate themes and font settings and does not follow environment themes.
 
-## Switch themes and appearance
-
-- **Web and desktop**: Open **Settings → Appearance** to choose a theme and light, dark, or system mode. Select the light or dark preview on a theme card to pair different themes with each mode.
-  - Open theme picker from anywhere: `Cmd+Option+A` (macOS) or `Ctrl+Alt+A` (Linux), or **Change theme** in the command palette.
-  - Cycle System / Light / Dark: `Cmd+Option+Shift+A` (macOS) or `Ctrl+Alt+Shift+A` (Linux), or **Change appearance** in the command palette.
-- **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow environment themes.
-
-## Composer context
-
-Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.
-
-## Math
-
-Turn on **Settings → Appearance → Render math** on each device. CoCode displays formulas in agent replies and Markdown previews. Your prompts and review comments keep the TeX source.
-
-- Supports `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, and fenced `math` blocks outside of code.
-- Currency such as `$5 and $10` stays plain text. Use `\$` to escape other literal dollar signs.
-- Copying a formula or exporting a table preserves the raw TeX. The composer keeps TeX source editable.
-
-## Motion
-
-Sidebars, the right panel, and the terminal drawer open immediately by default. Adjust **Settings → Appearance → Panel animations** (0–400 ms) to enable transitions, unless OS reduced motion is enabled.
+- Enable **Composer context** on web or desktop to keep branch and worktree controls visible after the first message.
+- Enable **Render math** on each device for LaTeX (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`, and fenced `math` blocks) in agent replies and Markdown previews. Currency such as `$5 and $10` stays plain text; escape other literal dollar signs with `\$`.
+- Set **Panel animations** to zero for instant transitions (default), or adjust up to 400 ms unless OS reduced motion is enabled.
 
 ## Custom themes
 
@@ -31,11 +12,17 @@ On web and desktop, choose **Create theme** in **Settings → Appearance** to ed
 
 In the web or desktop theme editor, choose an image under **Chat wallpaper** (static PNG, JPEG, or WebP up to 4 MB). If the editor offers several environments, select where to store it and save the theme. Choose **Remove wallpaper** and save again to clear it. Theme exports contain the palette and custom CSS; each browser or desktop client keeps its wallpaper selection.
 
+On mobile, choose **Add theme** in **Settings → Appearance** to create a theme, or to add a CoCode or VS Code theme from a file or copied JSON. It stays on that device. Custom CSS and syntax colors do not apply on mobile.
+
+### Custom CSS
+
 Open **Custom CSS** in the theme editor for styling beyond palette colors. **Shared CSS** applies in both appearances, while **Light CSS** and **Dark CSS** apply in their own appearance. Custom CSS is saved with the theme and included in exports.
 
 - Target `data-slot` and other `data-` attributes (such as `[data-chat-header]` or `[data-slot="button"]`) rather than class names, which change between releases.
 - The combined CSS limit is 100 KB. Styles can use local fragments, static raster images, and simple inline SVG shapes with local gradients; external resource loading is blocked. Use **Chat wallpaper** for a full-size background image.
 - **Recovery**: If custom CSS hides something you need, run `cocode theme set cocode` on the server or press `Cmd+Option+A` / `Ctrl+Alt+A` to switch themes.
+
+Ask a **Full access** agent to publish an environment theme or arrange sidebar rows. Change rows afterward under **Settings → Appearance** (or **Settings → Thread rows** on mobile).
 
 ## Environment themes
 

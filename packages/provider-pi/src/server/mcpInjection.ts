@@ -3,11 +3,15 @@ import { tokenizeCliArgs } from "@cocode/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { McpProviderSessionConfig } from "@cocode/provider-core/server/mcpSession";
+import {
+  isCaptainSession,
+  type McpProviderSessionConfig,
+} from "@cocode/provider-core/server/mcpSession";
 import {
   PI_COCODE_MCP_EXTENSION_FILENAME,
   PI_COCODE_MCP_EXTENSION_SOURCE,
   COCODE_MCP_BEARER_ENV,
+  COCODE_CAPTAIN_ENV,
   COCODE_MCP_BROWSER_TOOLS_ENV,
   COCODE_MCP_URL_ENV,
   COCODE_PI_RUNTIME_MODE_ENV,
@@ -302,6 +306,7 @@ export function buildPiRpcLaunch(input: {
   delete environment[COCODE_MCP_URL_ENV];
   delete environment[COCODE_MCP_BEARER_ENV];
   delete environment[COCODE_MCP_BROWSER_TOOLS_ENV];
+  delete environment[COCODE_CAPTAIN_ENV];
   delete environment[COCODE_PI_MCP_EXTENSION_PATH_ENV];
 
   return {
@@ -322,6 +327,7 @@ export function buildPiRpcLaunch(input: {
             [COCODE_MCP_URL_ENV]: input.mcpSession.endpoint,
             [COCODE_MCP_BROWSER_TOOLS_ENV]:
               input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
+            ...(isCaptainSession(input.mcpSession) ? { [COCODE_CAPTAIN_ENV]: "1" } : {}),
             [COCODE_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),

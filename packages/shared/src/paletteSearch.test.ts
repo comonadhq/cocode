@@ -616,7 +616,7 @@ describe("scoreThreadSearch with heavy use and loose input", () => {
 });
 
 describe("rankMessageMatches", () => {
-  it("[control:sync-fix-50269] keeps phrases above picks unless the title is a whole match", () => {
+  it("[control:sync-fix-50269] keeps phrases above picks unless the title is a phrase match", () => {
     const picked = thread("Picked", {
       opens: { openedAt: NOW, score: 2, picks: [{ query: "new build", at: NOW }] },
     });
@@ -624,13 +624,14 @@ describe("rankMessageMatches", () => {
       { subject: picked, quality: 1.1 },
       { subject: thread("New build"), quality: 1.25 },
       { subject: thread("New build notes"), quality: 1.25 },
+      { subject: thread("New release build"), quality: 1.25 },
       { subject: thread("New build old server") },
     ];
     expect(
       rankMessageMatches(matches, (match) => match.subject, "new build", NOW, {
         withoutTitleMatches: true,
       }).map((match) => match.subject.title),
-    ).toEqual(["New build notes", "Picked"]);
+    ).toEqual(["New release build", "Picked"]);
   });
   it("merges environments by word match, then picks, then quality and use", () => {
     const subjects = new Map([
@@ -888,6 +889,13 @@ describe("scoreMessageMatch", () => {
       ["osprey files missing", '"missing osprey files"', null],
       // No further apart than the server's index reads.
       [`missing${" ".repeat(17)}osprey files`, '"missing osprey files"', null],
+      ["Then run **`vp`** _test_ first", '"run vp test"', { quality: 1.25, offset: 5 }],
+      [`run${"*".repeat(8)} ${"*".repeat(8)}test`, '"run test"', null],
+      ["Then run foo_bar test", '"run foo bar"', null],
+      ["**alpha**\n\nbravo", '"alpha bravo"', null],
+      ["call **kwargs", '"call **kwargs"', { quality: 1.25, offset: 0 }],
+      // Marks in the query must not multiply the ways to read a run of them.
+      [`needle ${`${"*".repeat(16)} `.repeat(6)}wrong`, '"* * * * * * needle"', null],
       // Whole words by the rule single words follow.
       ["quickFix JSONSchema", '"fix JSON"', { quality: 1.25, offset: 5 }],
       // Past a place where the phrase only starts a longer word, emoji first or not.

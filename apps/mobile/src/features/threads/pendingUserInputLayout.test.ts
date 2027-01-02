@@ -36,6 +36,7 @@ describe("pendingUserInputLayout", () => {
       keyboardHeight: 260,
       navigationHeaderHeight: 88,
       composerOverlapHeight: 34,
+      growthReserve: null,
     });
     const zeroSpace = deriveComposerNoticeMaxHeight({
       windowHeight: 667,

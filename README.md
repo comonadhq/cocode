@@ -58,7 +58,7 @@ The release feed at `https://code.comonad.co.uk/releases/` answers only signed-i
 
 - **Providers on the host**: Codex, Claude Code, Cursor, Grok Build, Antigravity, OpenCode, Pi, Muse Code, fx, and ACP Registry or local ACP commands. Setup for each is in [Install CoCode](./docs/user/install.md#providers).
 - **Threads and worktrees**: Run a thread in the main checkout or in an isolated Git worktree, including multi-repo folders ([threads](./docs/user/thread-sidebar.md), [multi-repo projects](./docs/user/multi-repo-projects.md)).
-- **Diffs and checkpoints**: Per-turn diffs and hidden Git ref checkpoints ([diffs](./docs/user/diffs.md)).
+- **Diffs and checkpoints**: Per-turn diffs and hidden Git ref checkpoints ([diffs](./docs/user/source-control.md#review-turn-changes)).
 - **Permission modes**: Supervised, Auto-accept edits, Auto, and Full access ([permission modes](./docs/user/permission-modes.md)).
 - **Source control**: Forge adapters under `packages/source-control-*` and Linear and Jira under `packages/issue-tracker-*` ([source control](./docs/user/source-control.md)).
 - **Preview browser and devices**: A multi-tab preview browser ([browser](./docs/user/browser.md)) and live simulators and devices ([devices](./docs/user/devices.md)).

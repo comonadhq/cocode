@@ -1,13 +1,6 @@
 # CoCode Connect troubleshooting
 
-A CoCode Connect connection passes through four stages:
-
-1. **This device** reaches CoCode Connect over the internet.
-2. **CoCode Connect** verifies your sign-in and host link.
-3. **The host's tunnel** (`cloudflared`) forwards the request to the host.
-4. **CoCode on the host** answers.
-
-When a connection fails, open **Settings → Environments**, select the environment, and choose **Details**—the first failed stage identifies the cause below. On the host itself, run `cocode connect status` or check **Settings → Sharing & access**.
+When a connection fails, open **Settings → Environments**, select the environment, and choose **Details** (**What went wrong** on mobile)—the first failed stage identifies the cause below. On the host itself, run `cocode connect status` or check **Settings → Sharing & access**.
 
 ## The host's tunnel is offline
 
@@ -49,10 +42,12 @@ The host's CoCode Connect address failed DNS, TLS, connection, or timed out.
 
 ## This device can't reach CoCode Connect
 
-The issue is on the client device's network:
+If the app says **CoCode Connect did not answer in time**, CoCode Connect itself may be slow. Wait a few minutes while CoCode retries.
+
+If it keeps failing, or the app says **This device can't reach CoCode Connect**, check the client device's network:
 
 1. Check for captive portals or dead Wi-Fi.
-2. Temporarily disable VPNs, firewalls, ad blockers, or DNS filters (on iPhone, test turning off Wi-Fi **Connectivity Assist**).
+2. Check VPN, firewall and DNS filtering.
 3. Try another network or add a direct Tailscale route ([Reach one machine several ways](./remote-access.md#reach-one-machine-several-ways)).
 
 ## Sign-in, account, or link problems
@@ -86,7 +81,7 @@ After fixing a permanent error, restart the host (`cocode service restart` or re
 
 ## Report a problem
 
-Open an issue on [GitHub](https://github.com/comonadhq/cocode/issues) with:
+Remove sensitive details before sharing diagnostics in an issue on [GitHub](https://github.com/comonadhq/cocode/issues) with:
 
 - **Copy diagnostics** from the environment's **Details**
 - Output of `cocode connect status` on the host

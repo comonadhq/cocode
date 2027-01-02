@@ -39,6 +39,17 @@ describe("GitCafe change request URLs", () => {
   });
 });
 
+describe("GitCafe media", () => {
+  it("sends the viewer's token only to attachments on its own hosts", () => {
+    const fetchUrl = (url: string) => definition.mediaUrl?.(new URL(url))?.fetchUrl;
+    const attachment = "https://git.cafe/api/attachments/attach_one";
+    expect(fetchUrl(`${attachment}?x=1`)).toBe(attachment);
+    expect(fetchUrl(attachment.replace("https", "http"))).toBeUndefined();
+    expect(fetchUrl(attachment.replace("git.cafe", "git.cafe.evil.test"))).toBeUndefined();
+    expect(fetchUrl("https://git.cafe/api/repos/team/repo")).toBeUndefined();
+  });
+});
+
 describe("GitCafe remotes", () => {
   it("recognises its own hosts only, without a port", () => {
     expect(recognizeRemoteWith(definition, "https://git.cafe:8443/a/b")).toEqual({
@@ -77,5 +88,24 @@ describe("GitCafe issue URLs", () => {
     ]) {
       expect(definition.parseIssueUrl(new URL(url)), url).toBeNull();
     }
+  });
+});
+
+describe("GitCafe repository page URLs", () => {
+  const repositoryUrl = (url: string) => definition.repositoryUrlFromPage?.(new URL(url)) ?? null;
+
+  it("reads repository URLs from commits, releases and list pages but not reserved paths", () => {
+    for (const [pageUrl, expected] of [
+      ["https://git.cafe/comonadhq/cocode/commits/main", "https://git.cafe/comonadhq/cocode"],
+      ["https://git.cafe/comonadhq/cocode/releases", "https://git.cafe/comonadhq/cocode"],
+      ["https://git.cafe/comonadhq/cocode#install", "https://git.cafe/comonadhq/cocode"],
+      [
+        "https://alice:tok@staging.git.cafe:8443/comonadhq/cocode/pulls/?state=open#top",
+        "https://alice:tok@staging.git.cafe:8443/comonadhq/cocode",
+      ],
+    ] as const) {
+      expect(repositoryUrl(pageUrl), pageUrl).toBe(expected);
+    }
+    expect(repositoryUrl("https://git.cafe/SETTINGS/tokens/releases")).toBeNull();
   });
 });

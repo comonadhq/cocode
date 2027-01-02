@@ -7,6 +7,7 @@ import type { M } from "gt-i18n";
  * owns the edit's save, because a save outlives the view that started it.
  */
 import type { RunId } from "@cocode/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@cocode/contracts/composerContext";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
@@ -65,19 +66,41 @@ export function resolveQueuedEditExit(input: {
 }
 
 /**
- * Why a queued message can't be opened in the composer now, or null when it
- * can. An open question takes the composer over for its answer, so an edit
- * begun then would happen out of sight and could be sent before it is seen.
+ * Why a queued message can't be opened in the composer now, or null when it can. An open
+ * question takes the composer over, so an edit could be sent before it is seen. Another
+ * message's open edit would lose what was typed.
  */
 export function queuedRunEditBlockedReason(
   input: {
     readonly openQuestionCount: number;
+    readonly otherEditOpen?: boolean;
   },
   resolve: M = mSource,
 ): string | null {
-  return input.openQuestionCount > 0
-    ? resolve(msg("Answer the question to edit queued messages"))
+  if (input.openQuestionCount > 0)
+    return resolve(msg("Answer the question to edit queued messages"));
+  return input.otherEditOpen === true
+    ? resolve(msg("Save or cancel the current edit to edit another message"))
     : null;
+}
+
+/** The records a save sends, where an annotation no longer names a screenshot the edit removed. */
+export function withoutRemovedScreenshots(
+  records: ReadonlyArray<ComposerContextRecord>,
+): ReadonlyArray<ComposerContextRecord> {
+  const contextIds = new Set(records.map((record) => record.contextId));
+  return records.map((record) => {
+    if (
+      record.kind !== "preview-annotation" ||
+      !("screenshotContextId" in record) ||
+      record.screenshotContextId === undefined ||
+      contextIds.has(record.screenshotContextId)
+    ) {
+      return record;
+    }
+    const { screenshotContextId: _removed, ...annotation } = record;
+    return annotation;
+  });
 }
 
 interface ExitWatch<E> {

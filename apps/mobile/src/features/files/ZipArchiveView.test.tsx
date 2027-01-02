@@ -27,6 +27,7 @@ vi.mock("react-native", () => {
     Text: Slot,
     ScrollView: Slot,
     ActivityIndicator: () => null,
+    AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
     Platform: { OS: "ios" },
     Keyboard: { dismiss: vi.fn() },
     Pressable: (props: {
@@ -128,6 +129,7 @@ vi.mock("../../components/ui/AppBar", () => {
 vi.mock("../../components/ui/useBarInset", () => ({
   useContentTopInset: () => 0,
   useContentBottomInset: () => 0,
+  useUnadjustedBottomInset: () => 0,
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Progress", () => ({ Progress: () => null }));

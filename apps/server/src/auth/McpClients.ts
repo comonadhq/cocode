@@ -120,6 +120,7 @@ export class McpClients extends Context.Service<
   {
     readonly authenticate: (
       request: HttpServerRequest.HttpServerRequest,
+      options?: { readonly keepLinkExpiry?: boolean },
     ) => Effect.Effect<McpClientSession, ServerAuthCredentialError | ServerAuthInternalError>;
     readonly issueGrant: (input: {
       readonly label: string;
@@ -276,7 +277,7 @@ const make = Effect.gen(function* () {
   });
 
   const authenticate: McpClients["Service"]["authenticate"] = Effect.fn("McpClients.authenticate")(
-    function* (request) {
+    function* (request, options) {
       const token = parseBearerToken(request);
       if (token === null) return yield* new ServerAuthMissingCredentialError({});
       const session = yield* sessions
@@ -302,7 +303,10 @@ const make = Effect.gen(function* () {
       if (session.peerLink !== true || session.expiresAt === undefined) return client;
       return {
         ...client,
-        linkExpiresAt: yield* renewPeerLinkSession(session.sessionId, session.expiresAt),
+        linkExpiresAt:
+          options?.keepLinkExpiry === true
+            ? DateTime.toUtc(session.expiresAt)
+            : yield* renewPeerLinkSession(session.sessionId, session.expiresAt),
       } satisfies McpClientSession;
     },
   );

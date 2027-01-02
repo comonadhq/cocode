@@ -4,7 +4,10 @@ import {
   maintainerEditsChoiceInForce,
   type MaintainerEditsChoice,
 } from "@cocode/client-runtime/pull-request-editing";
-import type { ChangeRequestTerminology } from "@cocode/client-runtime/source-control-clients";
+import {
+  changeRequestSigil,
+  type ChangeRequestTerminology,
+} from "@cocode/client-runtime/source-control-clients";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId } from "@cocode/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@cocode/contracts/environment";
@@ -114,6 +117,7 @@ export function PullRequestActionsMenu({
   pullRequestKey: string;
   detail: Pick<
     PullRequestDetail,
+    | "provider"
     | "url"
     | "state"
     | "isDraft"
@@ -494,7 +498,7 @@ export function PullRequestActionsMenu({
         <MenuItem
           onClick={() =>
             copyReference(
-              `#${reference.number}`,
+              `${changeRequestSigil(detail.provider)}${reference.number}`,
               resolve(
                 msg`Failed to copy ${select(
                   { term: changeRequestTermKind(terminology) },

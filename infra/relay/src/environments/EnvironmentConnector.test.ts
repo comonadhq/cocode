@@ -27,6 +27,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
+import * as DpopProofs from "../auth/DpopProofs.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as EnvironmentConnector from "./EnvironmentConnector.ts";
@@ -158,6 +159,13 @@ function signHealthResponse(
   };
 }
 
+const testClientProof: DpopProofs.VerifiedDpopProof = {
+  thumbprint: "client-proof-key-thumbprint",
+  jti: "client-proof-jti",
+  iat: 1_780_000_000,
+  expiresAt: DateTime.makeUnsafe("2026-05-25T00:05:00.000Z"),
+};
+
 function layerConnectorTest(
   execute: (
     request: HttpClientRequest.HttpClientRequest,
@@ -169,6 +177,20 @@ function layerConnectorTest(
   return EnvironmentConnector.layer.pipe(
     Layer.provide(CloudMintSigner.layer),
     Layer.provide(NodeCryptoLayer.layer),
+    Layer.provide(
+      Layer.succeed(DpopProofs.DpopProofReplay, {
+        verify: () => Effect.succeed(testClientProof),
+        spend: () => Effect.void,
+        verifyAndConsume: () => Effect.succeed(testClientProof.thumbprint),
+        consume: () => Effect.succeed(true),
+        pruneExpired: Effect.void,
+      }),
+    ),
+    Layer.provide(
+      Layer.succeed(EnvironmentConnector.ConnectProofRateLimiter, {
+        allow: () => Effect.succeed(true),
+      }),
+    ),
     Layer.provide(Layer.succeed(EnvironmentLinks.EnvironmentLinks, options?.links ?? makeLinks())),
     Layer.provide(RelayConfiguration.layer(settings)),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, HttpClient.make(execute))),
@@ -207,11 +229,11 @@ function makeLinks(
     ...overrides,
   };
   return {
-    upsert: () => Effect.void,
-    listDeliveryUsersForEnvironment: () => Effect.succeed([]),
+    upsert: () => Effect.succeed(true),
+    listDeliveryPreferences: () => Effect.succeed(new Map()),
     listForUser: () => Effect.succeed({ environments: [], maxTunnels: 3 }),
     getForUser: () => Effect.succeed(link),
-    getWithAllocationForUser: () => Effect.succeed({ link, allocation }),
+    getWithAllocationForUser: () => Effect.succeed({ link, allocation, proofSpent: false }),
     findActiveManagedForEnvironment: () => Effect.succeed([]),
     updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
     setHoldWebhooksWhileOffline: () => Effect.void,
@@ -326,7 +348,7 @@ describe("EnvironmentConnector", () => {
         connector.connect({
           userId: "user_123",
           environmentId: "env-connector-test",
-          clientProofKeyThumbprint: "client-proof-key-thumbprint",
+          clientProof: testClientProof,
         }),
       );
 
@@ -446,7 +468,7 @@ describe("EnvironmentConnector", () => {
       const result = yield* connector.connect({
         userId: "user_123",
         environmentId: "env-connector-test",
-        clientProofKeyThumbprint: "client-proof-key-thumbprint",
+        clientProof: testClientProof,
         deviceId: "device-123",
       });
 
@@ -490,7 +512,7 @@ describe("EnvironmentConnector", () => {
         connector.connect({
           userId: "user_123",
           environmentId: "env-connector-test",
-          clientProofKeyThumbprint: "client-proof-key-thumbprint",
+          clientProof: testClientProof,
         }),
       );
 

@@ -1,3 +1,4 @@
+import { LISTENER_OWNER_ENV, listenerOwner } from "@cocode/provider-core/server/listenerOwner";
 import * as Channel from "effect/Channel";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -147,6 +148,8 @@ export interface AcpClientTerminalsOptions {
   /** Devin sends shell source in command, rather than an executable plus args. */
   readonly shellCommands?: boolean | undefined;
   readonly defaultCwd: string;
+  /** The provider session these terminals close with. */
+  readonly providerSessionId: string;
   readonly environment?: NodeJS.ProcessEnv | undefined;
   readonly environmentForSession?:
     | ((sessionId: string) => NodeJS.ProcessEnv | undefined)
@@ -163,9 +166,11 @@ function acpTerminalCommand(input: {
   readonly environment: NodeJS.ProcessEnv;
   readonly forceKillAfter: Duration.Input;
 }) {
-  const options = {
+  const options: ChildProcess.CommandOptions = {
     cwd: input.request.cwd ?? input.defaultCwd,
     env: input.environment,
+    // ACP has no request to write or close stdin, so a pipe would leave readers waiting forever.
+    stdin: "ignore",
     forceKillAfter: input.forceKillAfter,
   };
   const isShellSource = input.shellCommands === true && (input.request.args?.length ?? 0) === 0;
@@ -212,11 +217,16 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
       Array.from(terminals.values()).reduce((total, terminal) => total + terminal.buffer.bytes, 0) -
       MAX_RETAINED_OUTPUT_BYTES;
     if (excess <= 0) return;
-    for (const terminal of terminals.values()) {
-      const before = terminal.buffer.bytes;
-      trimOutputStart(terminal.buffer, excess);
-      excess -= before - terminal.buffer.bytes;
-      if (excess <= 0) return;
+    // Released snapshots can still render tool cards, but only unreleased
+    // handles can answer terminal/output. Keep creation order within each group.
+    for (const released of [true, false]) {
+      for (const terminal of terminals.values()) {
+        if (terminal.released !== released) continue;
+        const before = terminal.buffer.bytes;
+        trimOutputStart(terminal.buffer, excess);
+        excess -= before - terminal.buffer.bytes;
+        if (excess <= 0) return;
+      }
     }
   };
 
@@ -278,6 +288,8 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
             Object.entries(inheritedEnvironment),
             Object.entries(sessionEnvironment ?? {}),
             (request.env ?? []).map((variable) => [variable.name, variable.value] as const),
+            // Last, so neither the host nor the request can name another session as the owner.
+            [[LISTENER_OWNER_ENV, listenerOwner(options.providerSessionId)]],
           ]);
           // Agents that send shell source write bash; Node's shell on Windows is cmd.exe.
           const gitExecutable =

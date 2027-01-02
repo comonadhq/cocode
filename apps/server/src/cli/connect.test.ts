@@ -13,9 +13,11 @@ import * as Option from "effect/Option";
 import * as TestConsole from "effect/testing/TestConsole";
 
 import { layerCliRuntime, runCliWith } from "../binCli.ts";
-import { CLOUD_CLI_DESIRED_LINK_SECRET } from "../cloud/CliState.ts";
 import {
-  CLOUD_LINK_REQUESTED,
+  CLOUD_CLI_DESIRED_LINK_SECRET,
+  CLOUD_CLI_LINK_REQUESTED_SECRET,
+} from "../cloud/CliState.ts";
+import {
   CLOUD_LINK_REVOKED,
   CLOUD_LINKED_USER_ID,
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
@@ -287,7 +289,9 @@ it.layer(layerCliRuntime)("cocode connect link next step", (it) => {
         assert.include(printed, "✓ Authorized as user@example.com");
         assert.include(printed, `\`${restart.command}\``);
         assert.notInclude(printed, `\`${serve.command}\``);
-        assert.isTrue(yield* fs.exists(`${baseDir}/userdata/secrets/${CLOUD_LINK_REQUESTED}.bin`));
+        assert.isTrue(
+          yield* fs.exists(`${baseDir}/userdata/secrets/${CLOUD_CLI_LINK_REQUESTED_SECRET}.bin`),
+        );
       }).pipe(
         Effect.scoped,
         Effect.provide(

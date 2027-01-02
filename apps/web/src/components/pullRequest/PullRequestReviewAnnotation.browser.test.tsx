@@ -26,7 +26,7 @@ const thread: PullRequestReviewThread = {
   ],
 };
 
-it("[control:sync-fix-53889] [control:sync-fix-49976] leaves IME keys in a review reply to the composition", async () => {
+it("[control:sync-fix-53889] [control:sync-fix-49976] keeps a review reply open and unsent on IME, held and modified keys", async () => {
   const onReply = vi.fn(async () => true);
   await using screen = await render(
     <ReviewThreadCard
@@ -77,6 +77,19 @@ it("[control:sync-fix-53889] [control:sync-fix-49976] leaves IME keys in a revie
       expect(heard, label).toEqual([]);
       await expect.element(reply()).toHaveValue("Draft");
     }
+  }
+
+  for (const keys of [
+    { key: "Escape", repeat: true },
+    { key: "Escape", shiftKey: true },
+    { key: "Enter", ctrlKey: true, repeat: true },
+  ]) {
+    const label = JSON.stringify(keys);
+    const event = new KeyboardEvent("keydown", { ...keys, bubbles: true, cancelable: true });
+    await act(() => reply().element().dispatchEvent(event));
+    expect(event.defaultPrevented, label).toBe(true);
+    expect(heard, label).toEqual([]);
+    await expect.element(reply()).toHaveValue("Draft");
   }
   expect(onReply).not.toHaveBeenCalled();
 

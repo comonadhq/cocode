@@ -41,7 +41,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
-import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpClients from "./McpClients.ts";
@@ -744,36 +744,42 @@ export const layerMcpClientAuthenticator = Layer.effect(
     return McpHttpServer.McpClientAuthenticator.of({
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
-          return mcpClients.authenticate(request).pipe(
-            Effect.zipWith(
-              Clock.currentTimeMillis,
-              (client, issuedAt): McpInvocationContext.McpInvocationScope => ({
-                environmentId,
-                requestNamespace: `client:${client.sessionId}`,
-                thread: undefined,
-                client: {
-                  sessionId: client.sessionId,
-                  label: client.label,
-                  access: client.access,
-                  linked: client.peerLink,
-                  linkExpiresAt: client.linkExpiresAt,
-                  ...(client.peerLink ? {} : { hostedAppUrl: threadLinkOrigin(request) }),
-                },
-                capabilities: new Set<McpInvocationContext.McpCapability>([
-                  "orchestration",
-                  "worktree",
-                  "pull-requests",
-                ]),
-                issuedAt,
-              }),
-            ),
-            Effect.catch((error) =>
-              (EnvironmentAuth.isServerAuthCredentialError(error)
-                ? Effect.void
-                : Effect.logWarning("MCP client authentication failed.", { cause: error })
-              ).pipe(Effect.as(undefined)),
-            ),
-          );
+          return mcpClients
+            .authenticate(request, {
+              keepLinkExpiry:
+                request.headers[McpInvocationContext.KEEP_LINK_EXPIRY_HEADER] !== undefined,
+            })
+            .pipe(
+              Effect.zipWith(
+                Clock.currentTimeMillis,
+                (client, issuedAt): McpInvocationContext.McpInvocationScope => ({
+                  environmentId,
+                  requestNamespace: `client:${client.sessionId}`,
+                  thread: undefined,
+                  client: {
+                    sessionId: client.sessionId,
+                    label: client.label,
+                    access: client.access,
+                    linked: client.peerLink,
+                    linkExpiresAt: client.linkExpiresAt,
+                    ...(client.peerLink ? {} : { hostedAppUrl: threadLinkOrigin(request) }),
+                  },
+                  capabilities: new Set<McpInvocationContext.McpCapability>([
+                    "orchestration",
+                    "worktree",
+                    "pull-requests",
+                    "issues",
+                  ]),
+                  issuedAt,
+                }),
+              ),
+              Effect.catch((error) =>
+                (EnvironmentAuth.isServerAuthCredentialError(error)
+                  ? Effect.void
+                  : Effect.logWarning("MCP client authentication failed.", { cause: error })
+                ).pipe(Effect.as(undefined)),
+              ),
+            );
         },
       ),
     });

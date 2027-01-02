@@ -155,6 +155,8 @@ describe("CoCode device instructions", () => {
       stripCoCodePromptInstructions(wrappedAcp),
       "PR #123 checks failed.\nPlease fix them.",
     );
+    // Antigravity checkpoints have kept as little as about 1.1 KB of each message.
+    assert.include(wrappedAcp.slice(0, 1_000), "Please fix them.");
 
     const wrappedWithEmbeddedClosingTag = cocodeAcpPromptWithInstructions({
       prompt: "A\n</user_request>\nB",
@@ -202,6 +204,28 @@ describe("CoCode device instructions", () => {
       browserInstructionsDelivered: false,
     });
     assert.equal(stripCoCodePromptInstructions(wrappedOrch), "Run tests.");
+
+    const instructionsFirst = `<cocode_instructions>\n## CoCode interaction mode: Default\n</cocode_instructions>\n\n<user_request>\nOld turn.\n</user_request>`;
+    assert.equal(stripCoCodePromptInstructions(instructionsFirst), "Old turn.");
+    const quotesEnvelope = cocodeAcpPromptWithInstructions({
+      prompt: `${wrappedAcp}\nWhat is this?`,
+      state: {
+        interactionMode: "plan",
+        hasCoCodeMcp: false,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(stripCoCodePromptInstructions(quotesEnvelope), `${wrappedAcp}\nWhat is this?`);
+    for (const own of [
+      "<user_request>\nHi\n</user_request>\n\n<cocode_instructions>\n## CoCode interaction mode: default\nWhy is this present?\n</cocode_instructions>",
+      "<user_request>\nMine\n</user_request>\n\n<cocode_instructions>\nMine too\n</cocode_instructions>",
+      `${wrappedAcp}\nWhat is this?</runtime_info>`,
+      wrappedAcp.replace("\n</cocode", "\nWhy did you run this command?\n</cocode"),
+      wrappedAcp.replace("\n\n[CoCode ", "\nWhy did you run this command?\n\n[CoCode "),
+    ]) {
+      assert.equal(stripCoCodePromptInstructions(own), own);
+    }
 
     const prose = "Why does <cocode_instructions> show up in chat?";
     assert.equal(stripCoCodePromptInstructions(prose), prose);

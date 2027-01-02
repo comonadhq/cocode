@@ -10,7 +10,7 @@ import {
   threadTitleDeadline,
 } from "@cocode/client-runtime/state/thread-list";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts/auth";
-import { EnvironmentId } from "@cocode/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@cocode/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -41,6 +41,7 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 import { threadHeaderMenus } from "./threadHeaderMenus";
+import { useThreadServersMenu } from "./useThreadServersMenu";
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -64,6 +65,13 @@ export function ThreadHeader(props: {
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const serversMenu = useThreadServersMenu(
+    {
+      environmentId,
+      threadId: ThreadId.make(props.gitControls.threadId),
+    },
+    terminalMenu !== null,
+  );
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
@@ -114,6 +122,7 @@ export function ThreadHeader(props: {
       });
     }
     const id = menu.primary;
+    const settle = { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     const action =
       id === "unsnoozeThread"
         ? { title: gt`Wake thread`, icon: "clock" }
@@ -122,8 +131,15 @@ export function ThreadHeader(props: {
               title: gt({ context: "verb, thread action" })`Un-settle`,
               icon: "arrow.uturn.backward",
             }
-          : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
+          : settle;
     titleItems.push({ id, ...action, onPress: () => void triage[id](thread) });
+    if (menu.settleSnoozed) {
+      titleItems.push({
+        id: "settleThread",
+        ...settle,
+        onPress: () => void triage.settleThread(thread),
+      });
+    }
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
@@ -163,7 +179,9 @@ export function ThreadHeader(props: {
     titleItems,
     gitMenu,
     props.activityMenu,
-    terminalMenu,
+    terminalMenu && serversMenu
+      ? { ...terminalMenu, items: [...terminalMenu.items, serversMenu] }
+      : terminalMenu,
   );
 
   const bar = (

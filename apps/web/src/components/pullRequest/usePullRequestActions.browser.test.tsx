@@ -313,13 +313,21 @@ it("moves the draft the user typed into during a checkout onto the checkout", as
   }>();
   // Like the real handler: a draft with user content is not reused, so a later call opens another.
   state.newThread.mockImplementation(
-    async (projectRef, options?: { branch?: string; worktreePath?: string }) => {
+    async (
+      projectRef,
+      options?: { branch?: string; worktreePath?: string; environmentSelection?: "manual" },
+    ) => {
       const store = useComposerDraftStore.getState();
-      const draftId = DraftId.make(options === undefined ? "draft-opened" : "draft-pointed");
+      const draftId = DraftId.make(
+        options?.branch || options?.worktreePath ? "draft-pointed" : "draft-opened",
+      );
       store.setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), projectRef, draftId, {
         threadId: ThreadId.make(`thread-${draftId}`),
         branch: options?.branch ?? null,
         worktreePath: options?.worktreePath ?? null,
+        ...(options?.environmentSelection
+          ? { environmentSelection: options.environmentSelection }
+          : {}),
       });
       return { draftId, threadId: ThreadId.make(`thread-${draftId}`) };
     },
@@ -334,6 +342,10 @@ it("moves the draft the user typed into during a checkout onto the checkout", as
   await userEvent.click(screen.getByRole("button", { name: "Check out" }));
   await expect.poll(() => state.prepareThread.mock.calls.length).toBe(1);
   const opened = DraftId.make("draft-opened");
+  // Auto routing would otherwise move the draft to another machine and drop the checkout.
+  expect(useComposerDraftStore.getState().getDraftSession(opened)?.environmentSelection).toBe(
+    "manual",
+  );
   useComposerDraftStore.getState().setPrompt(opened, "Review this pull request");
   // A send from this draft waits for the checkout.
   expect(readPendingWorkspaceDefault(opened)).not.toBeNull();
@@ -365,13 +377,25 @@ it.each(["thread creation", "checkout preparation"])(
   "[control:sync-fix-52924] reports a failure during %s so the prompt link can offer checkout again",
   async (phase) => {
     setup();
+    const initial = useComposerDraftStore.getState();
+    using _drafts = {
+      [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
+    };
     if (phase === "thread creation") {
       state.newThread.mockRejectedValueOnce(new Error("no thread"));
     } else {
-      state.newThread.mockResolvedValueOnce({
-        draftId: DraftId.make("failed-checkout"),
-        threadId: ThreadId.make("failed-checkout"),
-      });
+      const draftId = DraftId.make("failed-checkout");
+      const threadId = ThreadId.make("failed-checkout");
+      const projectRef = {
+        environmentId: EnvironmentId.make("environment"),
+        projectId: ProjectId.make("project"),
+      };
+      useComposerDraftStore
+        .getState()
+        .setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), projectRef, draftId, {
+          threadId,
+        });
+      state.newThread.mockResolvedValueOnce({ draftId, threadId });
       state.prepareThread.mockResolvedValueOnce({
         _tag: "Failure",
         cause: Cause.fail(new Error("no checkout")),

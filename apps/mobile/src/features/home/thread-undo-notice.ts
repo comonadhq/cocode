@@ -8,7 +8,13 @@ export interface ThreadUndoClaim {
 
 export type UndoNotice = {
   readonly count?: number;
-  readonly action: "Settled" | "Snoozed" | "Unpinned" | "Archived";
+  readonly action:
+    | "Settled"
+    | "Snoozed"
+    | "Unpinned"
+    | "Archived"
+    | "MovedToCaptain"
+    | "RemovedFromCaptain";
   readonly description?: string;
   readonly followUp?: { readonly label: string; readonly onPress: () => void };
   readonly sequence?: number;
@@ -67,13 +73,32 @@ export function showThreadUndoNotice(options: UndoNotice, explicitSequence?: num
   expiry = setTimeout(dismissThreadUndoNotice, 5_000);
 }
 
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function useThreadUndoNotice() {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, readThreadUndoNotice);
+  return useSyncExternalStore(subscribe, readThreadUndoNotice);
+}
+
+let visibleLists = 0;
+
+/** Counts a thread list that shows the notice itself. Returns its removal. */
+export function registerUndoNoticeList() {
+  visibleLists += 1;
+  notify();
+  return () => {
+    visibleLists -= 1;
+    notify();
+  };
+}
+
+/** Whether a thread list on screen shows the notice, so nothing beside it has to. */
+export function useUndoNoticeInList() {
+  return useSyncExternalStore(subscribe, () => visibleLists > 0);
 }
 
 export function showSelectionUndo(entries: ReadonlyArray<UndoNotice>, sequence?: number) {

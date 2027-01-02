@@ -75,19 +75,6 @@ export function truncate(text: string, maxLength = 50): string {
   return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}...`;
 }
 
-function graphemePrefix(text: string, maxUnits: number): string {
-  if (text.length <= maxUnits) return text;
-  const characters: string[] = [];
-  let units = 0;
-  for (const character of text) {
-    characters.push(character);
-    units += character.length;
-    if (units > maxUnits) break;
-  }
-  const end = graphemeCutIndex(characters, characters.length - 1);
-  return characters.slice(0, end).join("");
-}
-
 export function graphemeCutIndex(characters: readonly string[], end: number): number {
   if (characters[end - 1] === "\r" && characters[end] === "\n") return end - 1;
   if (isBreakControl(characters[end] ?? "")) return end;
@@ -158,9 +145,31 @@ export function graphemeCutIndex(characters: readonly string[], end: number): nu
   return end;
 }
 
-export function normalizeThreadSearchQuery(query: string): string {
-  const trimmed = query.trim();
-  if (trimmed.length <= THREAD_SEARCH_QUERY_MAX_LENGTH) return trimmed;
-  const prefix = graphemePrefix(trimmed, THREAD_SEARCH_QUERY_MAX_LENGTH);
+/** Cuts `text` to at most `maxLength` UTF-16 code units without splitting a grapheme. */
+export function sliceCodeUnits(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const characters: string[] = [];
+  let units = 0;
+  let end = 0;
+  for (const character of text) {
+    characters.push(character);
+    if (units + character.length > maxLength) break;
+    units += character.length;
+    end += 1;
+  }
+  end = graphemeCutIndex(characters, end);
+  return characters.slice(0, end).join("");
+}
+
+/** Trims `text` and cuts it to at most `maxLength` UTF-16 code units without splitting a grapheme. */
+export function trimToCodeUnits(text: string, maxLength: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  const prefix = sliceCodeUnits(trimmed, maxLength);
   return trimCutPrefix(prefix, trimmed.slice(prefix.length));
+}
+
+/** Trims a thread search query and cuts it to the contract limit without splitting a grapheme. */
+export function normalizeThreadSearchQuery(query: string): string {
+  return trimToCodeUnits(query, THREAD_SEARCH_QUERY_MAX_LENGTH);
 }

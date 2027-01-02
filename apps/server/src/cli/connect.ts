@@ -48,7 +48,6 @@ import { formatReachabilityFailure, PUBLICATION_WAIT } from "../cloud/ConnectRea
 import { filterRelayResponse } from "../cloud/relayResponse.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
-  CLOUD_LINK_REQUESTED,
   CLOUD_LINK_REVOKED,
   CLOUD_LINKED_USER_ID,
   isAgentActivityPublishingEnabledValue,
@@ -621,9 +620,9 @@ const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(functi
   }
 
   const identity = yield* authorizeCli(options);
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
-  yield* secrets.set(CLOUD_LINK_REQUESTED, stringToBytes("true"));
   yield* CliState.setCliDesiredCloudLink(true, publishOnly ? "publish_only" : "managed");
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  yield* secrets.set(CliState.CLOUD_CLI_LINK_REQUESTED_SECRET, stringToBytes("true"));
   if (yield* CliState.dropRevokedCloudLink) {
     yield* Console.log("Replacing the link CoCode Connect revoked.");
   }

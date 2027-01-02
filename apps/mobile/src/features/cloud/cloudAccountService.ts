@@ -3,6 +3,7 @@ import {
   createCloudAccountService,
   type CloudAccountSource,
   ManagedRelay,
+  type ManagedRelaySessionInput,
   setManagedRelaySession,
 } from "@cocode/client-runtime/relay";
 import {
@@ -26,6 +27,7 @@ import {
 } from "../agent-awareness/remoteRegistration";
 import { removeCloudEnvironments } from "./cloud-drafts";
 import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
+import { relaySessionRestore } from "./relaySessionRestore";
 
 interface SignedInAccount {
   readonly id: string;
@@ -75,6 +77,7 @@ export function createSupabaseAccountSource(): SupabaseAccountSource & {
 }
 
 export function deactivateCloudRelayAccount(): void {
+  relaySessionRestore.forget();
   setAgentAwarenessRelayTokenProvider(null);
   setManagedRelaySession(appAtomRegistry, null);
 }
@@ -82,11 +85,13 @@ export function deactivateCloudRelayAccount(): void {
 export function activateCloudRelayAccount(
   accountId: string,
   tokenProvider: () => Promise<string | null>,
+  readSignIn?: ManagedRelaySessionInput["readSignIn"],
 ): void {
   setAgentAwarenessRelayTokenProvider(tokenProvider, accountId);
   setManagedRelaySession(appAtomRegistry, {
     accountId,
-    readClerkToken: tokenProvider,
+    readClerkToken: relaySessionRestore.remember(accountId, tokenProvider),
+    ...(readSignIn ? { readSignIn } : {}),
   });
 }
 
@@ -121,10 +126,17 @@ export const cloudAccountService = createCloudAccountService<SupabaseAccountSour
     setManagedRelaySession(appAtomRegistry, null);
   },
   onStateChange: (state) => appAtomRegistry.set(cloudAccountStateAtom, state),
+  // Restoring drafts must not hold up machines whose token expired while the app was closed.
+  onAccountObserved: (accountId, source) =>
+    relaySessionRestore.observe(accountId, {
+      readClerkToken: () => source.readToken(),
+    }),
   // A not-yet-presented onboarding request belongs to the account that left.
   onSignOutTransition: clearConnectOnboardingRequest,
   cleanUp: ({ source, accountId }) => cleanUpCloudAccount(source, accountId),
   prepare: async ({ source, accountId, isCurrent }) => {
+    // Neither waits for the launch to end: the list would show another account's threads, and a
+    // quick exit would leave the Live Activity to the background, where iOS creates none.
     const storedAccount = await getComposerCloudAccountId();
     if (storedAccount !== null && storedAccount !== accountId) {
       await cleanUpCloudAccount(source, storedAccount);

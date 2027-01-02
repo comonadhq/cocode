@@ -15,9 +15,15 @@ export function resolveDesktopBaseDir(input: {
   readonly joinPath: JoinPath;
   readonly cocodeHome: Option.Option<string>;
 }): string {
-  return Option.getOrElse(normalizeConfiguredBaseDir(input.cocodeHome), () =>
-    input.joinPath(input.homeDirectory, ".cocode"),
-  );
+  const configured = normalizeConfiguredBaseDir(input.cocodeHome);
+  if (Option.isNone(configured)) return input.joinPath(input.homeDirectory, ".cocode");
+  const baseDir = configured.value;
+  // Same rule as the server's resolveBaseDir, or the two would keep their state in different folders.
+  if (baseDir === "~") return input.homeDirectory;
+  if (baseDir.startsWith("~/") || baseDir.startsWith("~\\")) {
+    return input.joinPath(input.homeDirectory, baseDir.slice(2));
+  }
+  return baseDir;
 }
 
 export function resolveDesktopStateDir(input: {

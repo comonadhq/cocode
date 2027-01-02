@@ -26,6 +26,8 @@ releases_url="${COCODE_RELEASES_URL:-https://code.comonad.co.uk/releases}"
 releases_url="${releases_url%/}"
 base_url="${releases_url}/download"
 cocode_home="${COCODE_HOME:-$HOME/.cocode}"
+# A quoted value or a service file leaves `~` for us to expand, as the server does.
+case "$cocode_home" in "~" | "~/"*) cocode_home="$HOME${cocode_home#"~"}" ;; esac
 case "$cocode_home" in
   /*) ;;
   *)
@@ -193,6 +195,33 @@ case "$version" in
   [0-9]*.[0-9]*.[0-9]*) ;;
   *) fail "not a CoCode release version: ${version}" ;;
 esac
+
+# True when release $1 (X.Y.Z) is newer than $2. macOS sort may lack -V.
+newer_release() (
+  IFS=.
+  set -- $1 $2
+  [ "$1" -eq "$4" ] || { [ "$1" -gt "$4" ]; exit; }
+  [ "$2" -eq "$5" ] || { [ "$2" -gt "$5" ]; exit; }
+  [ "$3" -gt "$6" ]
+)
+# An older cocode cannot open a database the desktop app's newer build has migrated, so the default
+# run keeps the app's cocode command. A chosen version or channel still replaces it.
+if [ -z "${COCODE_VERSION:-}${COCODE_CHANNEL:-}" ] &&
+  [ "$(readlink "${bin_dir}/cocode" 2>/dev/null || true)" = "${cocode_home}/bin/cocode" ]; then
+  # Under `curl | sh` stdin is this script, so the launcher must not read it.
+  desktop_version="$(NO_COLOR=1 "${bin_dir}/cocode" --version </dev/null 2>/dev/null | sed -n 's/^cocode v\([0-9].*\)$/\1/p')"
+  desktop_release="$(printf '%s\n' "$desktop_version" | sed -n 's/^\([0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)\(-.*\)\{0,1\}$/\1/p')"
+  # The default channel only finds plain X.Y.Z, which is newer than its own prereleases.
+  if [ -n "$desktop_release" ] && newer_release "$desktop_release" "$version"; then
+    if "$interactive"; then printf '\r\033[2K' >&2; fi
+    printf '  Kept the cocode command from your desktop app: it runs %s, newer than %s.\n  To replace it anyway, set COCODE_CHANNEL=stable and run this again.\n\n' "$desktop_version" "$version" >&2
+    case ":${PATH}:" in
+      *":${bin_dir}:"* | *":${bin_dir}/:"*) ;;
+      *) printf '  %s is not on your PATH yet. Add it in the desktop app under Settings > About > cocode command.\n\n' "$bin_dir" ;;
+    esac
+    exit 0
+  fi
+fi
 
 stem="cocode-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
@@ -375,11 +404,11 @@ if [ -n "$path_rest" ]; then
 fi
 # A cocode earlier on PATH runs instead; the PATH command adds this folder last.
 # A PATH entry with a trailing slash gives `dir//cocode`.
-first_t3="$(command -v cocode 2>/dev/null | tr -s / || true)"
-case "$first_t3" in "" | "${bin_dir}/cocode") first_t3= ;; esac
-if [ -n "$first_t3" ]; then
+first_cocode="$(command -v cocode 2>/dev/null | tr -s / || true)"
+case "$first_cocode" in "" | "${bin_dir}/cocode") first_cocode= ;; esac
+if [ -n "$first_cocode" ]; then
   shown="$(printf '%sx' "${bin_dir}/cocode" | sed "s/'/'\\\\''/g")"
-  printf "  Another cocode at %s runs first, so run %s'%s'%s to use this one.\\n\\n" "$first_t3" "$bold" "${shown%x}" "$reset"
+  printf "  Another cocode at %s runs first, so run %s'%s'%s to use this one.\\n\\n" "$first_cocode" "$bold" "${shown%x}" "$reset"
 else
   case ":${PATH}:" in
     *":${bin_dir}:"* | *":${bin_dir}/:"*) printf '  Run %scocode up%s to connect this computer.\n\n' "$bold" "$reset" ;;

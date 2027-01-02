@@ -27,7 +27,7 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { checkReachability, readLinkState } from "~/cloud/linkEnvironmentAtoms";
 import { isManagedTunnelActive } from "@cocode/client-runtime/cocode-connect-state";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { readCachedCloudLinkState } from "~/cloud/cloudLinkState";
+import { readCachedCloudLinkState, useCloudLinkStatePoll } from "~/cloud/cloudLinkState";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
@@ -344,13 +344,10 @@ function useGate(environment: EnvironmentPresentation) {
   // An open gate keeps polling so the URL goes away if the host turns its tunnel off.
   const polling =
     gate.kind === "open" || gate.kind === "offline" || (connecting && gate.kind === "turn-on");
-  const refreshLinkState = useEffectEvent(() => controller.linkState.refresh());
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- polls the server's link state while the tunnel starts or is in use; the server has no push for it
-  useEffect(() => {
-    if (!polling) return;
-    const interval = window.setInterval(() => refreshLinkState(), 5_000);
-    return () => window.clearInterval(interval);
-  }, [polling]);
+  useCloudLinkStatePoll(controller.linkState.refresh, 5_000, {
+    enabled: polling,
+    whileHidden: connecting,
+  });
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- stops showing Connecting once a started tunnel has had time to come up
   useEffect(() => {
     if (!connecting) return;
@@ -478,11 +475,13 @@ function GateScreen({
                 {connecting ? gt`Connecting…` : gt`Turn on`}
               </Button>
               {operationError ? (
-                <p className="text-xs text-destructive-foreground">{operationError}</p>
+                <p role="alert" className="text-xs text-destructive-foreground">
+                  {operationError}
+                </p>
               ) : null}
               {tunnelLimit !== null ? (
                 <>
-                  <p className="text-sm text-destructive-foreground">
+                  <p role="alert" className="text-sm text-destructive-foreground">
                     <T>Your CoCode Connect account is out of tunnels.</T>
                   </p>
                   {openRegisteredEnvironments ? (
@@ -832,7 +831,11 @@ function ApprovalCode({
           </p>
         )
       ) : null}
-      {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -9,24 +9,25 @@ description: Test CoCode's native iOS and Android app through its Device panel a
 
 Call `device_list`, then `device_open` with the selected host and device IDs.
 CoCode boots the device and shows its live stream in the Device panel. Follow its
-returned `quickStart`, using the exact `agentDevice.command` and all `targetArgs`
-on every operation. Use `device_screenshot` to inspect the screen.
+returned `quickStart`. Store `agentDevice.command` in `agent_device_command` and
+all `targetArgs` in the Bash array `agent_device_target_args`. Use both on every
+operation. Use `device_screenshot` to inspect the screen.
 
 If CoCode device tools or the selected device are unavailable, report the blocker
 and stop verification. Do not install or switch to another automation system.
 
 ## Use an isolated backend
 
-Reuse this task's healthy backend. Otherwise run `vp run dev` from the
-repository root, retain its terminal session, and read the actual backend port
-from the dev-runner output. Use the worktree's ignored `.cocode` state. Never run
-against `~/.cocode/userdata`. The Browser panel is not required for this workflow.
+Reuse this task's healthy backend if it uses the checkout's isolated `.cocode` home.
+Otherwise run `vp run dev --home-dir .cocode` from the repo root and keep its terminal
+session. Read the backend port from the output. Use `.cocode` for `<base-dir>` below.
+Never run against `~/.cocode/userdata`. The Browser panel is optional.
 
 Test with meaningful project and thread data. Read the shared
 [SQLite fixture reference](../test-cocode-app/references/sqlite-fixtures.md) only
 when inspecting or seeding SQLite. Stop the test server before fixture writes.
 
-## Launch CoCode Dev
+## Install and launch CoCode Dev
 
 From the checkout being tested on the selected device host, run:
 
@@ -34,8 +35,10 @@ From the checkout being tested on the selected device host, run:
 node scripts/mobile-native-client.ts ensure <ios|android> <device-id>
 ```
 
-This reuses a matching native client or builds and installs one. Mobile
-verification includes that build step unless the user prohibits it.
+This reuses a matching native client or builds and installs one. Install before
+starting the bundler unless the user prohibits installation. For a local Android
+emulator, use the running serial from `--serial` in `targetArgs` (e.g.
+`emulator-5554`). Omit the device ID only with one booted device.
 
 Start `vp run dev:client` from `apps/mobile`, or reuse a healthy Metro belonging
 to this checkout. Open its printed development-client URL with AgentDevice
@@ -47,20 +50,20 @@ applies these preferences before the app loads.
 
 ## Pair and verify
 
-Use the helper from the repository root, with the returned executable and target
-arguments stored in `agent_device_command` and the Bash array
-`agent_device_target_args`:
+Both the bundler and backend must be reachable. For a backend on the device host,
+use `http://127.0.0.1:<server-port>` on iOS or `http://10.0.2.2:<server-port>`
+on Android emulators. Otherwise use the device-reachable origin. Keep pairing
+credentials out of captures and replies.
+
+From the repo root, pass the returned executable and target arguments stored in
+`agent_device_command` and the Bash array `agent_device_target_args` to the
+pairing helper. It creates a fresh credential and opens CoCode Dev:
 
 ```bash
 .agents/skills/test-cocode-mobile/scripts/pair-client.sh \
   <server-port> <base-dir> <device-reachable-backend-origin> \
   "$agent_device_command" "${agent_device_target_args[@]}"
 ```
-
-It issues a fresh credential and opens CoCode Dev's existing pairing route
-through AgentDevice. For a backend on the device host, use
-`http://127.0.0.1:<server-port>` on iOS or `http://10.0.2.2:<server-port>`
-on Android. For a remote backend, use its reachable origin.
 
 Confirm the intended projects appear, exercise the affected flow, and capture
 evidence. Retain the app and environment while iterating. At teardown, remove

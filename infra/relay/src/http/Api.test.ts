@@ -1338,10 +1338,11 @@ describe("relay environment unlink", () => {
         "prepare",
         "lookup",
         "transaction",
-        "shared-context",
         "link",
+        "shared-context",
         "credential",
         "snapshot",
+        "prepare",
         "deprovision",
       ]);
     }).pipe(Effect.provide(instrumentedRuntime));

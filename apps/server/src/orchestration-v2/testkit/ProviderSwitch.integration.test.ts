@@ -744,11 +744,16 @@ describe("orchestration v2 provider switching", () => {
           {
             const outbox = yield* EffectOutbox.EffectOutboxV2;
             const enqueue = outbox.enqueue;
+            const prepareEnqueue = outbox.prepareEnqueue;
+            const withoutCapture = (
+              effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>,
+            ) => effects.filter((effect) => effect.request.type !== "checkpoint.capture");
             using _omitSourceCapture = vi
               .spyOn(outbox, "enqueue")
-              .mockImplementation((effects) =>
-                enqueue(effects.filter((effect) => effect.request.type !== "checkpoint.capture")),
-              );
+              .mockImplementation((effects) => enqueue(withoutCapture(effects)));
+            using _omitPreparedCapture = vi
+              .spyOn(outbox, "prepareEnqueue")
+              .mockImplementation((effects) => prepareEnqueue(withoutCapture(effects)));
             yield* send(original, source);
           }
           yield* send("original destination", target);
@@ -3777,7 +3782,21 @@ describe("orchestration v2 provider switching", () => {
           threadId: harness.threadId,
           runId: requirePresent(claudeRun).id,
         });
-        const error = yield* harness.steerToCodex.pipe(Effect.flip);
+        const error = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:steer-provider-switch:after-stop:codex"),
+            threadId: harness.threadId,
+            messageId: MessageId.make("message:steer-provider-switch:after-stop:codex"),
+            text: "Continue with Codex",
+            attachments: [],
+            modelSelection: CODEX_MODEL_SELECTION,
+            deliveryIntent: "steer",
+            dispatchMode: { type: "steer_active", targetRunId: requirePresent(claudeRun).id },
+          })
+          .pipe(Effect.flip);
         assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
         assert.deepEqual(
           (yield* orchestrator.getThreadProjection(harness.threadId)).runs.map(

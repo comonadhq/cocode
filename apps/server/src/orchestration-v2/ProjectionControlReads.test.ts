@@ -286,6 +286,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
       SELECT payload_json FROM orchestration_v2_projection_turn_items
       WHERE thread_id = ${threadId} AND node_id = ${nodeId}
         AND type IN ('approval_request', 'user_input_request')
+        AND type NOT IN ('command_execution','reasoning','file_change','file_search','web_search','dynamic_tool')
         AND json_extract(payload_json, '$.requestId') = ${requestId}
       ORDER BY ordinal ASC LIMIT 1`;
     assert.isTrue(queryPlan.some((row) => row.detail.includes("turn_items_node_ordinal_idx")));
@@ -399,6 +400,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
         ProviderSessionManager.ProviderSessionManagerV2.of({
           ...base,
           get: () => Effect.succeedSome(controlSession),
+          getOrReopen: () => Effect.succeed(controlSession),
           isLive: () => Effect.succeed(true),
           releaseUnlessBusy: () => Effect.succeed(true),
         }),
@@ -523,6 +525,8 @@ it.effect("controls and replies read only their exact durable targets", () =>
               McpAppModelContext.layerEmpty,
             ),
           ),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-control-reads-" })),
+          Layer.provide(NodeServices.layer),
         ),
       ),
     );

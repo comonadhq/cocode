@@ -1,6 +1,5 @@
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
-import { type ReactNode, use, useRef, useState } from "react";
-import { useKeyboardState } from "react-native-keyboard-controller";
+import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { part, plural, useGT } from "gt-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,6 +11,7 @@ import {
   useNativeLayoutMetrics,
   useNativeColumnLayoutMetrics,
 } from "../../native/native-layout-metrics";
+import { usePageKeyboardHeight } from "../keyboard/usePageKeyboardHeight";
 import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
@@ -23,6 +23,7 @@ import { deriveThreadUndoNoticeBottom } from "./thread-undo-notice-layout";
 import {
   dismissThreadUndoNotice,
   readThreadUndoNotice,
+  registerUndoNoticeList,
   useThreadUndoNotice,
 } from "./thread-undo-notice";
 
@@ -48,7 +49,7 @@ export function ThreadUndoNotice(props: {
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const deviceType = useDeviceType();
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  const keyboardHeight = usePageKeyboardHeight();
   const fabTop = use(FabTopContext);
   const horizontalInsets =
     Platform.OS === "ios"
@@ -62,12 +63,16 @@ export function ThreadUndoNotice(props: {
   // Kept while the undo notice stands in for the pill; cleared once the slot is empty.
   const pillHeight = useRef<number | null>(null);
   if (instance.notice !== notice) setInstance({ notice, key: instance.key + 1 });
-  if (!props.visible) return null;
   const hasSelectionBar = props.selectionBar !== undefined && props.selectionBar !== null;
+  const showsNotice = props.visible && !hasSelectionBar;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- tells screens beside the list that the module-level notice already shows here
+  useEffect(() => (showsNotice ? registerUndoNoticeList() : undefined), [showsNotice]);
+  if (!props.visible) return null;
   const bottom = deriveThreadUndoNoticeBottom({
     platform: Platform.OS,
     deviceType,
-    insetsBottom: insets.bottom,
+    // The compact workspace zeroes `insets.bottom` for its content; rootMetrics has the real one.
+    insetsBottom: rootMetrics?.safeArea.bottom ?? insets.bottom,
     columnSafeAreaBottom: columnMetrics?.safeArea.bottom,
     rootMetrics,
     duoBottomBarInset,
@@ -127,7 +132,11 @@ export function ThreadUndoNotice(props: {
             ? gt`Snoozed thread`
             : notice.action === "Archived"
               ? gt`Archived thread`
-              : gt`Unpinned thread`;
+              : notice.action === "MovedToCaptain"
+                ? gt`Moved to captain`
+                : notice.action === "RemovedFromCaptain"
+                  ? gt`Removed from captain`
+                  : gt`Unpinned thread`;
   return (
     <View
       key={hasSelectionBar ? "selection-bar" : instance.key}

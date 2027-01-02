@@ -92,12 +92,21 @@ it.effect("reuses a finished clone without fetching", () =>
     yield* fs.makeDirectory(`${config.baseDir}/source/${RELEASE_COMMIT}/.git`, {
       recursive: true,
     });
-    const { triage, commands } = yield* makeTriage();
+    const { triage, commands } = yield* makeTriage((command, input) => {
+      if (command === "ls-remote") {
+        assert.include(input.args, "https://github.com/comonadhq/cocode");
+        return Effect.succeed(`${RELEASE_COMMIT}\trefs/tags/v${packageJson.version}\n`);
+      }
+      return Effect.succeed(command === "rev-parse" ? `${RELEASE_COMMIT}\n` : "");
+    });
 
     yield* triage.prepare({ client: {} });
 
     assert.deepEqual(commands, ["ls-remote", "rev-parse"]);
-    assert.include(yield* readContext, "The server cloned the source for its own version");
+    const context = yield* readContext;
+    assert.include(context, "Repo: https://github.com/comonadhq/cocode");
+    assert.notInclude(context, "pingdotgg/");
+    assert.include(context, "The server cloned the source for its own version");
   }).pipe(Effect.provide(TestLayer)),
 );
 
@@ -160,6 +169,7 @@ it.effect("opens triage without waiting to check or remove clones of earlier bui
 
     const { prompt } = yield* triage.prepare({ client: {} });
     yield* Deferred.succeed(staleCheckDone, undefined);
+    yield* triage.drain;
 
     assert.include(prompt, "triage-playbook.md");
   }).pipe(Effect.provide(TestLayer)),

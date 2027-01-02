@@ -1,22 +1,8 @@
 # Antigravity
 
-CoCode runs Google's official Antigravity ACP agent on your selected environment, with sign-in separate from your terminal or IDE.
+Choose **Set up** on Welcome or enable **Settings → Providers → Antigravity**. Use `agy` 1.5.1+ (1.5.22+ recommended) on the host or install the managed runtime (allow 1.25 GiB free). Choose **Sign in** and complete browser sign-in. For a remote host paste Google's completion code or full URL into CoCode. Use **Command** to pin an executable and update custom installations manually.
 
-## Set up Antigravity
-
-Click **Set up** next to Antigravity on the Welcome page. It turns Antigravity on, installs Google's Antigravity CLI, then starts Google sign-in. If Google's installer fails or your platform has none, CoCode downloads its managed runtime instead.
-
-To set it up from Settings:
-
-1. Open **Settings → Providers**, choose your environment, and enable **Antigravity**.
-2. If you do not already have a compatible `agy` on `PATH`, install the managed runtime (requires 1.25+ GiB free disk space; supports macOS Apple Silicon/Intel, Linux x64/ARM64 glibc/musl, and Windows x64/ARM64). Skip this step when a compatible `PATH` runtime is active.
-3. Click **Sign in** and complete browser sign-in. Wait for CoCode to confirm access and load models. (Once installed, you can also sign in from mobile.)
-
-- **Remote sign-in**: Paste the temporary code (or full URL) from Google's completion page into CoCode's code field.
-- **Manual binary**: CoCode prefers a compatible `agy` on `PATH` and falls back to the managed runtime. To pin a specific executable, install [Antigravity CLI](https://antigravity.google/docs/getting-started) and set **Binary path**.
-- **Updates**. Use **Update** in the sidebar or provider settings for managed copies and writable, standalone installations at `~/.local/bin/agy`. Update other installations manually. CoCode requires version 1.5.1 or later and recommends 1.5.22 or later. Running threads keep their managed runtime until they finish.
-
-### Sign-in methods
+## Sign-in methods
 
 Choose **Sign-in method** in the Antigravity instance settings:
 
@@ -29,22 +15,13 @@ Choose **Sign-in method** in the Antigravity instance settings:
 
 API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Google env vars do not override the instance's configured method.
 
-## Models, planning, and goals
+## Skills and attachments
 
-- Models (including Claude and GPT when included in your plan) and thinking levels come from your Antigravity account.
-- Use `/plan` for planning, `/compact` to summarize (if supported by your runtime), or `/clear` for a fresh session.
-- **Edit from here** starts a fresh Antigravity session with the kept conversation history.
-- **Native goals**: Send `/goal <objective>` when supported by your runtime. Use **Stop** to interrupt, then tell Antigravity to stop pursuing it before starting new work (`pause`/`resume`/`clear` are not supported).
-- **Subagents**: Batched subagent activity is inspectable read-only via **Subagent work** (**Work** on mobile).
-- Antigravity creates empty `.gemini/skills` and `.agents/skills` directories in workspaces on start (untracked by Git).
+Project skills load from `.gemini/skills`, `.agents/skills`, then `.agent/skills`. Global skills live in `~/.gemini/config/skills` or `~/.gemini/antigravity-cli/skills`. When `~/.gemini/config/mcp_config.json` lists servers, another available provider handles titles and commit messages.
 
-### Skills and attachments
+Supported Gemini models take video directly. Audio requires a compatible runtime and up to 20 MiB per file. Images, documents, and audio share 50 MiB per message. Other files pass by path.
 
-- **Project skills**: Loaded in priority order from `.gemini/skills`, `.agents/skills`, then `.agent/skills`.
-- **Global skills**: Loaded from `~/.gemini/config/skills` or `~/.gemini/antigravity-cli/skills` (list `~/.agents/skills` in `~/.gemini/config/skills.json` or `.agents/skills.json` to include it).
-- Antigravity waits up to 10 seconds for enabled profile MCP servers before it sends the first prompt.
-- **Attachments**. CoCode sends supported images to the model and loads PDFs and text files as documents. CoCode sends the saved file path for other files, including videos.
-- **Audio**. If your Antigravity version accepts audio, you can send AAC, FLAC, MP3, M4A, MP4 audio, OGG, WAV and WebM files. The limit is 20 MiB per audio file. Images, audio and documents share a 50 MiB limit per message. CoCode sends the saved file path for unsupported audio or audio that exceeds either limit.
+For native `/goal`, **Stop** interrupts work. Tell Antigravity to drop the goal before starting another task.
 
 ## Multiple accounts and removal
 
@@ -58,6 +35,4 @@ Add a separate Antigravity instance in **Settings → Providers** for each Googl
 
 ## Usage and troubleshooting
 
-- With a Google sign-in and Antigravity 1.5.22+, **Usage → Limits** shows your Gemini and Claude/GPT allowances, read with `agy usage`. This needs usage access in **Settings → Providers → Usage access**. **Usage** shows tokens and cost from Antigravity's local history.
-- Use **Refresh provider status** (web/desktop) or **Refresh models** (mobile) to reload models and access.
-- For `SUBSCRIPTION_REQUIRED` or account restriction errors, see [Google's account plans](https://antigravity.google/docs/plans).
+For **Usage → Limits**, enable [usage access](./usage.md) with a Google sign-in and Antigravity 1.5.22+. Refresh provider status after updates. Check [account plans](https://antigravity.google/docs/plans) for subscription errors.
