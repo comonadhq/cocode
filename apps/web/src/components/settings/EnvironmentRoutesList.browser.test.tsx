@@ -99,6 +99,11 @@ it("does not drop LAN onto the route that replaces its target under a stationary
   await using screen = await render(routesList([LAN, TAILNET, OTHER]));
   const handle = screen.getByRole("button", { name: "Reorder LAN, position 1" });
   const startDrag = async () => {
+    await vi.waitFor(() => {
+      for (const row of screen.container.querySelectorAll("li")) {
+        expect(getComputedStyle(row).transform).toBe("none");
+      }
+    });
     const node = handle.element();
     const { x, y } = node.getBoundingClientRect();
     const targetY = screen
