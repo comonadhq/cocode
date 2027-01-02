@@ -616,7 +616,7 @@ describe("scoreThreadSearch with heavy use and loose input", () => {
 });
 
 describe("rankMessageMatches", () => {
-  it("[control:sync-fix-50269] keeps phrases above picks unless the title is a whole match", () => {
+  it("[control:sync-fix-50269] keeps phrases above picks unless the title is a phrase match", () => {
     const picked = thread("Picked", {
       opens: { openedAt: NOW, score: 2, picks: [{ query: "new build", at: NOW }] },
     });
@@ -624,13 +624,14 @@ describe("rankMessageMatches", () => {
       { subject: picked, quality: 1.1 },
       { subject: thread("New build"), quality: 1.25 },
       { subject: thread("New build notes"), quality: 1.25 },
+      { subject: thread("New release build"), quality: 1.25 },
       { subject: thread("New build old server") },
     ];
     expect(
       rankMessageMatches(matches, (match) => match.subject, "new build", NOW, {
         withoutTitleMatches: true,
       }).map((match) => match.subject.title),
-    ).toEqual(["New build notes", "Picked"]);
+    ).toEqual(["New release build", "Picked"]);
   });
   it("merges environments by word match, then picks, then quality and use", () => {
     const subjects = new Map([
