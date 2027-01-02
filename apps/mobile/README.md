@@ -22,30 +22,25 @@ repository-root `.env` or `.env.local`, not an `apps/mobile/.env` file. See
 
 ## Development
 
-For simulator, emulator, or Android phone development, boot or connect a device, then install the
-native client that matches this checkout before starting Metro:
+For an iOS simulator or an Android emulator, boot the device, then install the native client that
+matches this checkout before starting Metro:
 
 ```bash
-vp run mobile:install ios [simulator-udid]
-# Or: vp run mobile:install android [emulator-or-phone-serial]
+node ../../scripts/mobile-native-client.ts ensure ios <simulator-udid>
+# Or: node ../../scripts/mobile-native-client.ts ensure android <emulator-serial>
 vp run dev:client
 ```
 
-The device argument can be omitted when exactly one device is booted or connected. The helper
-compares this checkout's Expo fingerprint and the installed binary with its last install record,
-and reuses a matching client. Otherwise it installs the build for that fingerprint from
-`~/.cache/cocode/native-clients/artifacts`, and builds only when it has none. One iOS simulator
-build serves every iPhone and iPad simulator, and one APK per ABI (x86_64 or arm64-v8a) serves
-every emulator and phone of that ABI. Build output goes to the log file it prints
-(`COCODE_NATIVE_CLIENT_VERBOSE=1` streams it instead). Physical iPhones still use `vp run ios:dev`.
+The device id is required. iOS takes a booted simulator UDID. Android takes an emulator serial;
+the helper rejects a physical device. It compares this checkout's Expo fingerprint with the
+installed binary and the record under `~/.cache/cocode/native-clients`, and reuses a matching
+client. Otherwise it builds and installs one. From the repository root the same command is
+`node scripts/mobile-native-client.ts ensure <ios|android> <device-id>`.
 
-`--session <name>` installs into an agent-device session opened elsewhere, such as a device pool
-or a cloud simulator, instead of a local device: `vp run mobile:install android --session pool-1
---metro http://<this-machine>:8081`. It uses only the cached build (x86_64 by default; `--abi`
-for ARM) and fails with the next step when this machine has not built this fingerprint yet.
+Physical iPhones still use `vp run ios:dev`. A local Android phone build is `vp run android:dev`.
 
 For a read-only decision, run `node ../../scripts/mobile-native-client.ts check <ios|android>
-[device]`: exit 0 means compatible, 2 means an install is needed, and 1 means an operational error.
+<device>`: exit 0 means compatible, 2 means an install is needed, and 1 means an operational error.
 An externally installed client is unverified until the helper installs it once.
 
 Start Metro for an already verified dev client:
