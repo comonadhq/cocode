@@ -34,6 +34,7 @@ export {
 } from "./deviceCode.ts";
 export {
   supabaseRemoteJwkSet,
+  supabaseSessionIdFromAccessToken,
   SupabaseTokenRejected,
   verifySupabaseAccessToken,
   type SupabaseJwtFailure,

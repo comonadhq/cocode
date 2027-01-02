@@ -24,6 +24,7 @@ const secureStoreAuthStorage = {
 interface AuthSnapshot extends AuthSessionState {
   readonly supabase: SupabaseClient | null;
   readonly getToken: () => Promise<string | null>;
+  readonly refreshToken: () => Promise<string | null>;
   readonly recheck: () => Promise<void>;
   readonly isLoaded: boolean;
 }
@@ -31,6 +32,7 @@ interface AuthSnapshot extends AuthSessionState {
 const SIGNED_OUT_AUTH: AuthSnapshot = {
   supabase: null,
   getToken: async () => null,
+  refreshToken: async () => null,
   recheck: async () => undefined,
   isLoaded: true,
   session: null,
@@ -109,6 +111,7 @@ export function SupabaseAuthProvider(props: {
     () => ({
       supabase,
       getToken: reader.getToken,
+      refreshToken: reader.refreshToken,
       recheck: () => reader.restore(setState),
       isLoaded: state !== undefined,
       session: state?.session ?? null,
@@ -125,6 +128,7 @@ export function useAuth(options?: { readonly treatPendingAsSignedOut?: boolean }
   const userId = auth.session?.user.id ?? null;
   return {
     getToken: auth.getToken,
+    refreshToken: auth.refreshToken,
     recheck: auth.recheck,
     session: auth.session,
     isLoaded: treatPendingAsSignedOut || auth.isLoaded,

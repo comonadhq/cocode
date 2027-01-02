@@ -11,15 +11,16 @@ import { SupabaseAuthProvider, useAuth } from "./supabaseAuth";
 export { activateCloudRelayAccount, deactivateCloudRelayAccount } from "./cloudAccountService";
 
 function CloudAuthBridge(props: { readonly children: ReactNode }) {
-  const { authConfirmed, getToken, isLoaded, session } = useAuth({
+  const { authConfirmed, getToken, isLoaded, refreshToken, session } = useAuth({
     treatPendingAsSignedOut: false,
   });
   const source = useRef(createSupabaseAccountSource());
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- gives the cloud account source the current Supabase token reader
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- gives the cloud account source the current Supabase token readers
   useEffect(() => {
     source.current.setTokenReader(() => getToken());
-  }, [getToken]);
+    source.current.setFreshTokenReader(() => refreshToken());
+  }, [getToken, refreshToken]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- attaches the account source to the cloud account service until unmount
   useEffect(() => cloudAccountService.attach(source.current), []);

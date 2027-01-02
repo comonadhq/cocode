@@ -58,7 +58,10 @@ type Restoration =
   | { readonly kind: "pending"; readonly read: Promise<void> }
   | { readonly kind: "confirmed" };
 
-export function createSessionReader(auth: Pick<SupabaseClient["auth"], "getSession">) {
+export function createSessionReader(
+  auth: Pick<SupabaseClient["auth"], "getSession"> &
+    Partial<Pick<SupabaseClient["auth"], "refreshSession">>,
+) {
   let userId: string | undefined;
   let generation = 0;
   let restoration: Restoration = { kind: "idle" };
@@ -115,6 +118,17 @@ export function createSessionReader(auth: Pick<SupabaseClient["auth"], "getSessi
       if (generation !== owner) return null;
       if (isAuthRetryableFetchError(error)) throw error;
       return data.session?.access_token ?? null;
+    },
+    async refreshToken() {
+      if (auth.refreshSession === undefined) return null;
+      const owner = generation;
+      try {
+        const { data, error } = await auth.refreshSession();
+        if (generation !== owner || error) return null;
+        return data.session?.access_token ?? null;
+      } catch {
+        return null;
+      }
     },
   };
 }

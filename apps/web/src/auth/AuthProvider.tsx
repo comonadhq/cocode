@@ -40,6 +40,8 @@ export interface AuthSessionTokens {
 
 export interface AuthState {
   readonly getToken: (options?: unknown) => Promise<string | null>;
+  /** Refreshes the Supabase session against the auth server so a sign-out elsewhere shows. */
+  readonly refreshToken: () => Promise<string | null>;
   readonly getSession: () => Promise<AuthSessionTokens | null>;
   readonly session: Session | null;
   readonly isLoaded: boolean;
@@ -52,6 +54,7 @@ export interface AuthState {
 
 const signedOut: AuthState = {
   getToken: async () => null,
+  refreshToken: async () => null,
   getSession: async () => null,
   session: null,
   isLoaded: true,
@@ -283,6 +286,15 @@ export function AuthProvider({
   const value: AuthState = client
     ? {
         getToken: async () => (await client.auth.getSession()).data.session?.access_token ?? null,
+        refreshToken: async () => {
+          try {
+            const { data, error } = await client.auth.refreshSession();
+            if (error) return null;
+            return data.session?.access_token ?? null;
+          } catch {
+            return null;
+          }
+        },
         getSession: async () => tokensFromSession((await client.auth.getSession()).data.session),
         session,
         isLoaded: loaded,
