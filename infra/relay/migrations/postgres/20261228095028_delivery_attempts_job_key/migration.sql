@@ -2,6 +2,7 @@
 -- job ID, which every claim looks up, becomes the primary key. Reusing its unique index avoids
 -- building one while claims wait.
 SET LOCAL lock_timeout = '3s';--> statement-breakpoint
+DELETE FROM "relay_delivery_attempts" WHERE "source_job_id" IS NULL;--> statement-breakpoint
 DROP INDEX IF EXISTS "idx_relay_delivery_attempts_created";--> statement-breakpoint
 DROP INDEX IF EXISTS "idx_relay_delivery_attempts_user";--> statement-breakpoint
 ALTER TABLE "relay_delivery_attempts" DROP CONSTRAINT "relay_delivery_attempts_pkey";--> statement-breakpoint

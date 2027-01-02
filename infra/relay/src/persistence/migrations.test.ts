@@ -1338,4 +1338,31 @@ describe("relay migrations", () => {
         }
       }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
   );
+
+  it.effect(
+    "promotes relay_delivery_attempts.source_job_id to primary key even when legacy rows have null source_job_id",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const rows = yield* db.$client
+          .unsafe(
+            `SELECT id, source_job_id AS "sourceJobId"
+             FROM relay_delivery_attempts
+             ORDER BY source_job_id`,
+          )
+          .pipe(Effect.flatMap(decodeRows));
+        expect(rows).toEqual([{ id: "attempt-current", sourceJobId: "job-current" }]);
+      }).pipe(
+        Effect.provide(
+          PgliteRelayDb.layerMigratedWith({
+            migration: "20261228001646_host_request_approver",
+            statements: [
+              `INSERT INTO relay_delivery_attempts (id, created_at, kind, source_job_id) VALUES
+                ('attempt-legacy', '2026-10-01T00:00:00.000Z', 'apns', NULL),
+                ('attempt-current', '2026-12-28T00:00:00.000Z', 'apns', 'job-current')`,
+            ],
+          }),
+        ),
+      ),
+  );
 });
