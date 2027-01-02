@@ -88,6 +88,7 @@ export function SettingsProviderAccountsRouteScreen() {
       }
     >
       <ScreenScrollView
+        automaticallyAdjustKeyboardInsets
         refreshControl={
           <RefreshControl
             enabled={online.length > 0}
@@ -97,7 +98,6 @@ export function SettingsProviderAccountsRouteScreen() {
         }
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
-        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
