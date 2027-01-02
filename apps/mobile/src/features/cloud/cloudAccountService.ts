@@ -12,7 +12,6 @@ import {
   settleAsyncResult,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { supabaseSessionIdFromAccessToken } from "@cocode/shared/auth";
 import * as Effect from "effect/Effect";
 
 import { runtime } from "../../lib/runtime";
@@ -37,7 +36,6 @@ interface SignedInAccount {
 
 export interface SupabaseAccountSource extends CloudAccountSource {
   readonly readToken: () => Promise<string | null>;
-  readonly readSignIn: NonNullable<ManagedRelaySessionInput["readSignIn"]>;
   readonly takeToken: (accountId: string) => string | null;
 }
 
@@ -45,37 +43,17 @@ type AccountListener = Parameters<CloudAccountSource["addListener"]>[0];
 
 export function createSupabaseAccountSource(): SupabaseAccountSource & {
   readonly setTokenReader: (reader: () => Promise<string | null>) => void;
-  readonly setFreshTokenReader: (reader: () => Promise<string | null>) => void;
   readonly emit: (account: SignedInAccount | null, authConfirmed: boolean) => void;
 } {
   let readToken: () => Promise<string | null> = async () => null;
-  let readFreshToken: () => Promise<string | null> = async () => null;
   let signedIn: SignedInAccount | null = null;
-  let activeSessionId: string | null = null;
   const departedAccountTokens = new Map<string, string>();
   const listeners = new Set<AccountListener>();
   return {
     setTokenReader(reader) {
       readToken = reader;
     },
-    setFreshTokenReader(reader) {
-      readFreshToken = reader;
-    },
     readToken: () => readToken(),
-    readSignIn() {
-      const current = signedIn;
-      const sessionId = activeSessionId;
-      if (current === null || sessionId === null) return null;
-      return {
-        id: sessionId,
-        readToken: async () => {
-          const token = await readFreshToken();
-          if (token === null) return null;
-          if (signedIn?.id !== current.id || activeSessionId !== sessionId) return null;
-          return supabaseSessionIdFromAccessToken(token) === sessionId ? token : null;
-        },
-      };
-    },
     takeToken(accountId) {
       const token = departedAccountTokens.get(accountId) ?? null;
       departedAccountTokens.delete(accountId);
@@ -86,7 +64,6 @@ export function createSupabaseAccountSource(): SupabaseAccountSource & {
         departedAccountTokens.set(signedIn.id, signedIn.token);
       }
       signedIn = account;
-      activeSessionId = account === null ? null : supabaseSessionIdFromAccessToken(account.token);
       const user = account === null ? null : { id: account.id };
       for (const listener of listeners) listener({ user, authConfirmed });
     },
@@ -153,7 +130,6 @@ export const cloudAccountService = createCloudAccountService<SupabaseAccountSour
   onAccountObserved: (accountId, source) =>
     relaySessionRestore.observe(accountId, {
       readClerkToken: () => source.readToken(),
-      readSignIn: () => source.readSignIn(),
     }),
   // A not-yet-presented onboarding request belongs to the account that left.
   onSignOutTransition: clearConnectOnboardingRequest,
@@ -169,11 +145,7 @@ export const cloudAccountService = createCloudAccountService<SupabaseAccountSour
     await restoreCloudComposerDrafts(accountId);
   },
   activate: ({ source, accountId, isAccountTransition }) => {
-    activateCloudRelayAccount(
-      accountId,
-      () => source.readToken(),
-      () => source.readSignIn(),
-    );
+    activateCloudRelayAccount(accountId, () => source.readToken());
     // Issued after cleanup so the sheet never lists the previous account's environments.
     if (isAccountTransition) requestConnectOnboarding(accountId);
   },

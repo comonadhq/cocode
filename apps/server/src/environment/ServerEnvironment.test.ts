@@ -172,10 +172,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           serverSelfUpdate: capabilities.serverSelfUpdate,
           desktopAppUpdate: capabilities.desktopAppUpdate,
           serverSelfUpdateProgress: capabilities.serverSelfUpdateProgress,
+          connectSessionRenewal: capabilities.connectSessionRenewal,
         }).toEqual({
           serverSelfUpdate: "desktop-managed",
           desktopAppUpdate: advertised,
           serverSelfUpdateProgress: advertised,
+          connectSessionRenewal: undefined,
         });
       }),
   );

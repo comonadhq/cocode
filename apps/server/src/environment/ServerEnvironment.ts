@@ -228,7 +228,7 @@ export const make = Effect.gen(function* () {
       connectionProbe: true,
       attachmentUploads: true,
       accessTokenRenewal: true,
-      connectSessionRenewal: true,
+      // Supabase issues aud:"authenticated" tokens accepted by the relay; keep host renewal off until a relay-rejected proof exists.
       sessionKeyPairing: true,
       connectDeviceApproval: true,
       questionAttachments: true,

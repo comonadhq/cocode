@@ -4,7 +4,6 @@ import {
   managedRelaySessionAtom,
 } from "@cocode/client-runtime/relay";
 import { describe, expect, it } from "@effect/vitest";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -136,55 +135,26 @@ describe("CloudAuthProvider relay account isolation", () => {
 });
 
 describe("cloudAccountService", () => {
-  it.effect("wires Supabase sign-in id and fresh token proofs during mobile relay activation", () =>
+  it.effect("activates the signed-in account without exposing a host-renewal sign-in bearer", () =>
     Effect.gen(function* () {
-      const fakeJwt = (sessionId: string, suffix: string) =>
-        [
-          Base64Url.encode(JSON.stringify({ alg: "ES256", typ: "JWT" })),
-          Base64Url.encode(JSON.stringify({ sub: "account-1", session_id: sessionId })),
-          suffix,
-        ].join(".");
-      const initialToken = fakeJwt("mobile-sess-1", "initial");
-      const refreshedToken = fakeJwt("mobile-sess-1", "fresh");
-      let freshToken: string | null = refreshedToken;
       const source = createSupabaseAccountSource();
-      source.setTokenReader(async () => initialToken);
-      source.setFreshTokenReader(async () => freshToken);
       using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
 
-      source.emit({ id: "account-1", token: initialToken }, true);
+      source.emit({ id: "account-1", token: "token-1" }, true);
+      expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
+
       yield* Effect.promise(() =>
         vi.waitFor(() =>
           expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
         ),
       );
-
       const relaySession = appAtomRegistry.get(managedRelaySessionAtom)!;
-      const signIn = yield* relaySession.signIn;
-      expect(Option.isSome(signIn)).toBe(true);
-      if (Option.isNone(signIn)) return;
-      expect(signIn.value.id).toBe("mobile-sess-1");
-      expect(yield* signIn.value.proveLive).toEqual(Option.some(refreshedToken));
-
-      freshToken = fakeJwt("mobile-sess-2", "other");
-      expect(yield* signIn.value.proveLive).toEqual(Option.none());
+      expect(yield* relaySession.signIn).toEqual(Option.none());
+      expect(vi.mocked(restoreCloudComposerDrafts)).toHaveBeenCalledWith("account-1");
+      // The first loaded session is not a fresh sign-in.
+      expect(vi.mocked(requestConnectOnboarding)).not.toHaveBeenCalled();
     }),
   );
-
-  it("activates the signed-in account once its drafts are restored", async () => {
-    const source = createSupabaseAccountSource();
-    using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
-
-    source.emit({ id: "account-1", token: "token-1" }, true);
-    expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
-
-    await vi.waitFor(() =>
-      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
-    );
-    expect(vi.mocked(restoreCloudComposerDrafts)).toHaveBeenCalledWith("account-1");
-    // The first loaded session is not a fresh sign-in.
-    expect(vi.mocked(requestConnectOnboarding)).not.toHaveBeenCalled();
-  });
 
   it("retries an activation whose draft restore failed on the next emission", async () => {
     const source = createSupabaseAccountSource();

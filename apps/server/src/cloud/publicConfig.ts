@@ -88,11 +88,6 @@ function makePublicValueConfig(name: string, fallback: string) {
   );
 }
 
-export const supabaseUrlConfig = makePublicValueConfig(
-  "COCODE_SUPABASE_URL",
-  buildTimeSupabaseUrl || DEFAULT_SUPABASE_URL,
-);
-
 export interface CloudCliOAuthConfig {
   readonly tokenEndpoint: string;
   readonly deviceAuthorizationEndpoint: string;

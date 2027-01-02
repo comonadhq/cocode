@@ -3,11 +3,7 @@ import { exportJWK, importJWK, SignJWT, type JWTVerifyGetKey } from "jose";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SUPABASE_AUTH_AUDIENCE } from "./config.ts";
-import {
-  supabaseSessionIdFromAccessToken,
-  SupabaseTokenRejected,
-  verifySupabaseAccessToken,
-} from "./jwt.ts";
+import { SupabaseTokenRejected, verifySupabaseAccessToken } from "./jwt.ts";
 
 const ISSUER = "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -28,18 +24,9 @@ async function keyPair() {
 
 async function sign(
   privateKey: CryptoKey,
-  claims: {
-    sub?: string;
-    aud?: string;
-    iss?: string;
-    exp?: number;
-    iat?: number;
-    session_id?: string;
-  },
+  claims: { sub?: string; aud?: string; iss?: string; exp?: number; iat?: number },
 ) {
-  let builder = new SignJWT(
-    claims.session_id === undefined ? {} : { session_id: claims.session_id },
-  )
+  let builder = new SignJWT({})
     .setProtectedHeader({ alg: "ES256", kid: "test" })
     .setIssuer(claims.iss ?? ISSUER)
     .setAudience(claims.aud ?? SUPABASE_AUTH_AUDIENCE)
@@ -48,22 +35,6 @@ async function sign(
   if (claims.sub !== undefined) builder = builder.setSubject(claims.sub);
   return builder.sign(privateKey);
 }
-
-describe("supabaseSessionIdFromAccessToken", () => {
-  it("extracts session_id from a compact JWT and returns null otherwise", async () => {
-    const { privateKey } = await keyPair();
-    const withSession = await sign(privateKey, { sub: USER_ID, session_id: "sess-123" });
-    const withoutSession = await sign(privateKey, { sub: USER_ID });
-    const emptySession = await sign(privateKey, { sub: USER_ID, session_id: "" });
-
-    expect(supabaseSessionIdFromAccessToken(withSession)).toBe("sess-123");
-    expect(supabaseSessionIdFromAccessToken(withoutSession)).toBeNull();
-    expect(supabaseSessionIdFromAccessToken(emptySession)).toBeNull();
-    expect(supabaseSessionIdFromAccessToken("not-a-jwt")).toBeNull();
-    expect(supabaseSessionIdFromAccessToken("a.b.c.d")).toBeNull();
-    expect(supabaseSessionIdFromAccessToken("a.!!!.c")).toBeNull();
-  });
-});
 
 describe("verifySupabaseAccessToken", () => {
   it("accepts an allowlisted authenticated token", async () => {

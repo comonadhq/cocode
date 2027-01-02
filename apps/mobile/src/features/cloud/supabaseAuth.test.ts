@@ -79,35 +79,6 @@ it("keeps a valid read on refocus but discards it after sign-out and sign-in", a
   await expect(reader.getToken()).resolves.toBe("next-token");
 });
 
-it("refreshes a live token via refreshSession and discards stale refreshes after sign-out", async () => {
-  const late = Promise.withResolvers<typeof signedIn>();
-  const fresh = { ...session, access_token: "fresh-token" };
-  const refreshSession = vi
-    .fn<SupabaseClient["auth"]["refreshSession"]>()
-    .mockResolvedValueOnce({ data: { user: session.user, session: fresh }, error: null })
-    .mockReturnValueOnce(late.promise)
-    .mockResolvedValueOnce({
-      data: { user: null, session: null },
-      error: new AuthSessionMissingError(),
-    });
-  const reader = createSessionReader({
-    getSession: vi.fn(async () => signedIn),
-    refreshSession,
-  });
-  const publish = () => undefined;
-  reader.receive("SIGNED_IN", session, publish);
-
-  await expect(reader.refreshToken()).resolves.toBe("fresh-token");
-
-  const staleRefresh = reader.refreshToken();
-  reader.receive("SIGNED_OUT", null, publish);
-  late.resolve({ data: { user: session.user, session: fresh }, error: null });
-  await expect(staleRefresh).resolves.toBeNull();
-
-  reader.receive("SIGNED_IN", session, publish);
-  await expect(reader.refreshToken()).resolves.toBeNull();
-});
-
 it("reports no state for an empty first event until the session read answers", async () => {
   const read = Promise.withResolvers<typeof signedIn>();
   const reader = createSessionReader({ getSession: () => read.promise });

@@ -50,7 +50,6 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 vi.mock(import("../auth/AuthProvider"), () => ({
   useAuth: () => ({
     getToken: testState.getToken,
-    refreshToken: testState.getToken,
     getSession: async () => null,
     session: null,
     isLoaded: true,

@@ -468,7 +468,30 @@ it.live(
               requestContext,
             );
             expect(accepted.status).toBe(200);
-            expect(await accepted.json()).toMatchObject({ token_type: "DPoP" });
+            const acceptedBody = (await accepted.json()) as {
+              readonly access_token: string;
+              readonly token_type: string;
+            };
+            expect(acceptedBody).toMatchObject({ token_type: "DPoP" });
+
+            const hostRenewalRefused = await environment.handler(
+              new Request(url, {
+                method: "POST",
+                headers: {
+                  host: "127.0.0.1",
+                  dpop: key.sign({ method: "POST", url, token: "", iat }),
+                },
+                body: new URLSearchParams({
+                  grant_type: AuthTokenExchangeGrantType,
+                  subject_token: acceptedBody.access_token,
+                  subject_token_type: AuthAccessTokenType,
+                  requested_token_type: AuthAccessTokenType,
+                  account_token: "supabase-account-bearer",
+                }),
+              }),
+              requestContext,
+            );
+            expect(hostRenewalRefused.status).toBe(401);
 
             const badProof = await environment.handler(
               tokenRequest(DEV_TOKEN, "not-a-proof"),

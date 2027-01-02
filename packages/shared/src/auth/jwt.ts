@@ -1,6 +1,3 @@
-import * as Base64Url from "effect/encoding/Base64Url";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetKey } from "jose";
 
@@ -31,26 +28,6 @@ export class SupabaseTokenRejected extends Schema.TaggedError<SupabaseTokenRejec
 
 export interface VerifiedSupabaseAccessToken {
   readonly sub: string;
-}
-
-const SupabaseSessionIdPayload = Schema.fromJsonString(
-  Schema.Struct({
-    session_id: Schema.NonEmptyString,
-  }),
-);
-const decodeSupabaseSessionId = Schema.decodeUnknownOption(SupabaseSessionIdPayload);
-
-/** Reads `session_id` from a Supabase JWT payload without verifying it. Never authorize on this. */
-export function supabaseSessionIdFromAccessToken(token: string): string | null {
-  const firstDot = token.indexOf(".");
-  if (firstDot < 1) return null;
-  const secondDot = token.indexOf(".", firstDot + 1);
-  if (secondDot <= firstDot + 1) return null;
-  if (token.indexOf(".", secondDot + 1) !== -1) return null;
-  const decoded = Base64Url.decodeString(token.slice(firstDot + 1, secondDot));
-  if (Result.isFailure(decoded)) return null;
-  const parsed = decodeSupabaseSessionId(decoded.success);
-  return Option.isSome(parsed) ? parsed.value.session_id : null;
 }
 
 const jwksByUrl = new Map<string, JWTVerifyGetKey>();
